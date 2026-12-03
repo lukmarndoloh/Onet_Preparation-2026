@@ -3,7 +3,11 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { defineConfig } from 'vite';
+
+// Get current directory (compatible with Vite 8)
+const currentDir = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig(() => {
   return {
@@ -15,17 +19,18 @@ export default defineConfig(() => {
       tailwindcss(),
 
       // Copies src/assets into dist/
-      // Do not remove.
+      // Do not remove this plugin.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
+
         closeBundle(error?: Error): void {
           if (error) {
             return;
           }
 
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(currentDir, 'dist');
+          const srcAssets = path.resolve(currentDir, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
 
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
@@ -40,7 +45,7 @@ export default defineConfig(() => {
 
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(currentDir, '.'),
       },
     },
 
