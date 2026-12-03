@@ -2,6 +2,7 @@ export interface AdvisorQuestionRef {
   id: string;
   subject: string;
   standard: string;
+  type?: string;
 }
 
 export interface AdvisorDetailRef {
@@ -30,6 +31,24 @@ export interface StandardBreakdown {
   accuracy: number;
 }
 
+export type AdvisorFormatType =
+  | 'mc'
+  | 'numeric'
+  | 'true_false'
+  | 'ordering'
+  | 'complex_mc'
+  | 'subjective_essay'
+  | 'dnd'
+  | 'dropdown';
+
+export interface FormatBreakdown {
+  type: AdvisorFormatType;
+  label: string;
+  correct: number;
+  total: number;
+  accuracy: number;
+}
+
 export interface SingleExamAdvice {
   qualityLevel: 'ดีเยี่ยม' | 'ผ่านเกณฑ์' | 'ควรพัฒนาเร่งด่วน';
   badgeTone: 'emerald' | 'indigo' | 'rose';
@@ -38,6 +57,7 @@ export interface SingleExamAdvice {
   strongStandards: StandardBreakdown[];
   weakStandards: StandardBreakdown[];
   allStandards: StandardBreakdown[];
+  formatBreakdown: FormatBreakdown[];
   actionSteps: string[];
 }
 
@@ -58,15 +78,54 @@ const SUBJECT_LABEL_MAP: Record<string, string> = {
   eng: 'ภาษาอังกฤษ',
 };
 
+const FORMAT_LABELS: Record<AdvisorFormatType, string> = {
+  mc: 'ปรนัย 4 ตัวเลือก',
+  numeric: 'ระบายตัวเลข',
+  true_false: 'ถูก-ผิด',
+  ordering: 'เรียงลำดับ',
+  complex_mc: 'ปรนัยเลือกตอบเชิงซ้อน',
+  subjective_essay: 'อัตนัย (เขียนตอบ)',
+  dropdown: 'เลือกเติมคำ (Dropdown)',
+  dnd: 'ลากวางจับคู่ (Drag & Drop)',
+};
+
+const ALL_FORMAT_KEYS: AdvisorFormatType[] = [
+  'mc',
+  'numeric',
+  'true_false',
+  'ordering',
+  'complex_mc',
+  'subjective_essay',
+  'dropdown',
+  'dnd',
+];
+
+function normalizeAdvisorType(raw?: string): AdvisorFormatType {
+  if (raw && (ALL_FORMAT_KEYS as string[]).includes(raw)) {
+    return raw as AdvisorFormatType;
+  }
+  return 'mc';
+}
+
 export function buildSingleExamAdvice(
   result: AdvisorResultRef,
-  allQuestions: AdvisorQuestionRef[]
+  allQuestions: AdvisorQuestionRef[] = []
 ): SingleExamAdvice {
   const questionPool = result.examSnapshot && result.examSnapshot.length > 0
     ? result.examSnapshot
     : allQuestions;
 
   const byStd: Record<string, { correct: number; total: number }> = {};
+  const byType: Record<AdvisorFormatType, { correct: number; total: number }> = {
+    mc: { correct: 0, total: 0 },
+    numeric: { correct: 0, total: 0 },
+    true_false: { correct: 0, total: 0 },
+    ordering: { correct: 0, total: 0 },
+    complex_mc: { correct: 0, total: 0 },
+    subjective_essay: { correct: 0, total: 0 },
+    dropdown: { correct: 0, total: 0 },
+    dnd: { correct: 0, total: 0 },
+  };
 
   result.details.forEach((detail, idx) => {
     const q =
@@ -76,6 +135,10 @@ export function buildSingleExamAdvice(
     if (!byStd[std]) byStd[std] = { correct: 0, total: 0 };
     byStd[std].total += 1;
     if (detail.isCorrect) byStd[std].correct += 1;
+
+    const qType = normalizeAdvisorType(q?.type);
+    byType[qType].total += 1;
+    if (detail.isCorrect) byType[qType].correct += 1;
   });
 
   const allStandards: StandardBreakdown[] = Object.entries(byStd).map(([standard, stat]) => ({
@@ -84,6 +147,16 @@ export function buildSingleExamAdvice(
     total: stat.total,
     accuracy: stat.total > 0 ? Math.round((stat.correct / stat.total) * 100) : 0,
   }));
+
+  const formatBreakdown: FormatBreakdown[] = ALL_FORMAT_KEYS
+    .filter((t) => byType[t].total > 0)
+    .map((t) => ({
+      type: t,
+      label: FORMAT_LABELS[t],
+      correct: byType[t].correct,
+      total: byType[t].total,
+      accuracy: Math.round((byType[t].correct / byType[t].total) * 100),
+    }));
 
   const strongStandards = allStandards.filter((s) => s.accuracy >= 70);
   const weakStandards = allStandards
@@ -119,7 +192,7 @@ export function buildSingleExamAdvice(
     actionSteps.push(
       `เร่งทบทวนตัวชี้วัดที่ตอบถูกน้อย ได้แก่ ${weakStandards
         .slice(0, 2)
-        .map((w) => w.standard)
+        .map((w) => `${w.standard} (${w.accuracy}%)`)
         .join(', ')} พร้อมอ่านคำอธิบายเฉลยด้านล่างทุกข้อที่ผิด`
     );
   } else {
@@ -128,11 +201,51 @@ export function buildSingleExamAdvice(
     );
   }
 
-  actionSteps.push(
-    result.percentage >= 75
-      ? `เปิดเมนู "สรุปสูตร & Test Blueprint" เพื่อเช็กสูตรลัดและฝึกทำโจทย์รูปแบบลากวางจับคู่/เติมคำเพิ่ม`
-      : `ทบทวนสรุปสาระสำคัญในเมนู "สรุปสูตร & Test Blueprint" วิชา${subjectName} แล้วกลับมาทดสอบซ้ำอีก 1 รอบ`
-  );
+  const weakFormat = [...formatBreakdown]
+    .filter((f) => f.accuracy < 70)
+    .sort((a, b) => a.accuracy - b.accuracy)[0];
+  if (weakFormat) {
+    if (weakFormat.type === 'dnd') {
+      actionSteps.push(
+        `รูปแบบข้อสอบที่ควรฝึกเพิ่ม: ${weakFormat.label} (ถูก ${weakFormat.correct}/${weakFormat.total} ข้อ) แนะนำให้จับคู่ข้อที่มั่นใจที่สุดก่อนแล้วตัดตัวเลือกที่เหลือ`
+      );
+    } else if (weakFormat.type === 'dropdown') {
+      actionSteps.push(
+        `รูปแบบข้อสอบที่ควรฝึกเพิ่ม: ${weakFormat.label} (ถูก ${weakFormat.correct}/${weakFormat.total} ข้อ) ควรอ่านบริบททั้งประโยคก่อนเลือกเติมคำลงในช่องว่าง`
+      );
+    } else if (weakFormat.type === 'numeric') {
+      actionSteps.push(
+        `รูปแบบข้อสอบที่ควรฝึกเพิ่ม: ${weakFormat.label} (ถูก ${weakFormat.correct}/${weakFormat.total} ข้อ) ฝึกทวนขั้นตอนคำนวณและตรวจสอบหน่วย/ทศนิยมก่อนระบายตัวเลข`
+      );
+    } else if (weakFormat.type === 'true_false') {
+      actionSteps.push(
+        `รูปแบบข้อสอบที่ควรฝึกเพิ่ม: ${weakFormat.label} (ถูก ${weakFormat.correct}/${weakFormat.total} ข้อ) ตรวจสอบเงื่อนไขข้อยกเว้นและบทนิยามให้ชัดเจนทุกข้อย่อย`
+      );
+    } else if (weakFormat.type === 'ordering') {
+      actionSteps.push(
+        `รูปแบบข้อสอบที่ควรฝึกเพิ่ม: ${weakFormat.label} (ถูก ${weakFormat.correct}/${weakFormat.total} ข้อ) จับลำดับเหตุการณ์/ขั้นตอนเริ่มต้นและขั้นตอนสุดท้ายก่อนเรียงตัวกลาง`
+      );
+    } else if (weakFormat.type === 'complex_mc') {
+      actionSteps.push(
+        `รูปแบบข้อสอบที่ควรฝึกเพิ่ม: ${weakFormat.label} (ถูก ${weakFormat.correct}/${weakFormat.total} ข้อ) พิจารณาความถูกต้องแยกทีละตัวเลือกอย่างอิสระเพราะอาจมีคำตอบถูกมากกว่า 1 ข้อ`
+      );
+    } else if (weakFormat.type === 'subjective_essay') {
+      actionSteps.push(
+        `รูปแบบข้อสอบที่ควรฝึกเพิ่ม: ${weakFormat.label} ฝึกสรุปใจความสำคัญตามรูปแบบย่อความ (ข้อ 30.1) และเขียนเหตุผลสนับสนุนจุดยืนให้ชัดเจน (ข้อ 30.2)`
+      );
+    } else {
+      actionSteps.push(
+        `รูปแบบข้อสอบที่ควรฝึกเพิ่ม: ${weakFormat.label} (ถูก ${weakFormat.correct}/${weakFormat.total} ข้อ) แนะนำให้ใช้วิธีตัดตัวลวงที่ไม่สมเหตุสมผลออกทีละข้อ`
+      );
+    }
+  } else {
+    actionSteps.push(
+      result.percentage >= 75
+        ? `ทำได้ดีทุกรูปแบบข้อสอบ! เปิดเมนู "สรุปสูตร & Test Blueprint" เพื่อเช็กสูตรลัดและรักษาความแม่นยำ`
+        : `ทบทวนสรุปสาระสำคัญในเมนู "สรุปสูตร & Test Blueprint" วิชา${subjectName} แล้วกลับมาทดสอบซ้ำอีก 1 รอบ`
+    );
+  }
+
   actionSteps.push(pacingComment);
 
   return {
@@ -143,6 +256,7 @@ export function buildSingleExamAdvice(
     strongStandards,
     weakStandards,
     allStandards,
+    formatBreakdown,
     actionSteps,
   };
 }

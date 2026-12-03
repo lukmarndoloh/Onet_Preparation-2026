@@ -18,12 +18,27 @@ export interface SyncQuestionItem {
   type: 'mc' | 'dnd' | 'dropdown' | string;
   standard: string;
   difficultyTarget?: string;
+  itemNumber?: number;
+  maxScore?: number;
   question: string;
   options?: string[];
   correctAnswer?: number;
   pairs?: SyncQuestionPair[];
   template?: string;
   blanks?: SyncQuestionBlank[];
+  numericAnswer?: string;
+  numericTolerance?: number;
+  trueFalseItems?: Array<{ id: string; statement: string; correct: boolean }>;
+  orderItems?: string[];
+  complexOptions?: Array<{ id: string; text: string; isCorrect: boolean }>;
+  essayParts?: Array<{
+    id: string;
+    label: string;
+    prompt: string;
+    maxScore: number;
+    rubricKeywords: string[];
+    sampleGuideline: string;
+  }>;
   explanation: string;
 }
 
@@ -47,7 +62,9 @@ export interface SyncExamResultDetail {
   questionId: string;
   instanceId?: string;
   isCorrect: boolean;
-  userAnswer?: number | Record<string, string>;
+  earnedPoints?: number;
+  maxPoints?: number;
+  userAnswer?: any;
 }
 
 export interface SyncExamResult {
@@ -284,6 +301,7 @@ var HEADERS = {
     'template',
     'blanksJson',
     'explanation',
+    'extraJson',
   ],
   results: [
     'id',
@@ -451,7 +469,8 @@ function readAllData(ss) {
 
   var questions = [];
   if (questionSheet.getLastRow() > 1) {
-    var qRows = questionSheet.getRange(2, 1, questionSheet.getLastRow() - 1, HEADERS.questions.length).getValues();
+    var qCols = Math.min(HEADERS.questions.length, Math.max(13, questionSheet.getLastColumn()));
+    var qRows = questionSheet.getRange(2, 1, questionSheet.getLastRow() - 1, qCols).getValues();
     for (var k = 0; k < qRows.length; k++) {
       var qr = qRows[k];
       if (!toStringCell(qr[0]).trim()) continue;
@@ -474,6 +493,17 @@ function readAllData(ss) {
       } else if (qType === 'dropdown') {
         qItem.template = toStringCell(qr[10]);
         qItem.blanks = safeJsonParse(qr[11], []);
+      }
+      var extraMeta = qCols >= 14 ? safeJsonParse(qr[13], null) : null;
+      if (extraMeta && typeof extraMeta === 'object') {
+        if (extraMeta.itemNumber !== undefined) qItem.itemNumber = extraMeta.itemNumber;
+        if (extraMeta.maxScore !== undefined) qItem.maxScore = extraMeta.maxScore;
+        if (extraMeta.numericAnswer !== undefined) qItem.numericAnswer = extraMeta.numericAnswer;
+        if (extraMeta.numericTolerance !== undefined) qItem.numericTolerance = extraMeta.numericTolerance;
+        if (Array.isArray(extraMeta.trueFalseItems)) qItem.trueFalseItems = extraMeta.trueFalseItems;
+        if (Array.isArray(extraMeta.orderItems)) qItem.orderItems = extraMeta.orderItems;
+        if (Array.isArray(extraMeta.complexOptions)) qItem.complexOptions = extraMeta.complexOptions;
+        if (Array.isArray(extraMeta.essayParts)) qItem.essayParts = extraMeta.essayParts;
       }
       questions.push(qItem);
     }
@@ -580,6 +610,16 @@ function doPost(e) {
     writeTableRows(getOrCreateTab(ss, TABS.STUDENTS), HEADERS.students, studentRows, [1, 2, 4]);
 
     var questionRows = (payload.questions || []).map(function (q) {
+      var extraPayload = {};
+      if (q.itemNumber !== undefined) extraPayload.itemNumber = q.itemNumber;
+      if (q.maxScore !== undefined) extraPayload.maxScore = q.maxScore;
+      if (q.numericAnswer !== undefined) extraPayload.numericAnswer = q.numericAnswer;
+      if (q.numericTolerance !== undefined) extraPayload.numericTolerance = q.numericTolerance;
+      if (q.trueFalseItems) extraPayload.trueFalseItems = q.trueFalseItems;
+      if (q.orderItems) extraPayload.orderItems = q.orderItems;
+      if (q.complexOptions) extraPayload.complexOptions = q.complexOptions;
+      if (q.essayParts) extraPayload.essayParts = q.essayParts;
+      var hasExtra = Object.keys(extraPayload).length > 0;
       return [
         toStringCell(q.id),
         toStringCell(q.subject),
@@ -594,9 +634,10 @@ function doPost(e) {
         toStringCell(q.template),
         q.blanks ? safeJsonCell(q.blanks) : '',
         toStringCell(q.explanation),
+        hasExtra ? safeJsonCell(extraPayload) : '',
       ];
     });
-    writeTableRows(getOrCreateTab(ss, TABS.QUESTIONS), HEADERS.questions, questionRows, [1, 3]);
+    writeTableRows(getOrCreateTab(ss, TABS.QUESTIONS), HEADERS.questions, questionRows, [1, 3, 14]);
 
     var resultRows = (payload.results || []).map(function (resItem) {
       return [

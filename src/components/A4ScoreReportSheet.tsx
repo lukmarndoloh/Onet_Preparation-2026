@@ -69,7 +69,7 @@ export function A4ScoreReportSheet({
             ใบรายงานผลการทดสอบและคำแนะนำรายบุคคล (O-NET ม.3)
           </h1>
           <p className="text-xs text-slate-600 mt-0.5">
-            ขนาดมาตรฐาน A4 แนวตั้ง • อ้างอิงโครงสร้าง O-NET Test Blueprint ปีการศึกษา 2569
+            ขนาดมาตรฐาน A4 แนวตั้ง • อ้างอิงโครงสร้างข้อสอบจริง O-NET สทศ. (ปีการศึกษา 2566–2568)
           </p>
         </div>
         <div className="text-right text-xs text-slate-600 shrink-0">
@@ -146,6 +146,24 @@ export function A4ScoreReportSheet({
                   </div>
                 </div>
               </div>
+
+              {singleAdvice.formatBreakdown.length > 0 && (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                  {singleAdvice.formatBreakdown.map((fmt) => (
+                    <div
+                      key={fmt.type}
+                      className="border border-slate-200 rounded-md px-2.5 py-1.5 bg-slate-50 flex items-center justify-between"
+                    >
+                      <span className="font-semibold text-slate-700 truncate mr-1">
+                        {fmt.label}
+                      </span>
+                      <span className="font-extrabold text-indigo-800 shrink-0">
+                        {fmt.correct}/{fmt.total} ({fmt.accuracy}%)
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               {singleAdvice.allStandards.length > 0 && (
                 <table className="w-full text-left border-collapse text-xs">

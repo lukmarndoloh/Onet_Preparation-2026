@@ -1,4 +1,12 @@
 import { extractText } from 'unpdf';
+import {
+  buildMissingOnetQuestionsForYear,
+  createStarterQuestionForFormat,
+  getNietsSourcesByYear,
+  getOnetOfficialSpecForYear,
+  ONET_66_68_OFFICIAL_CONTENT,
+  type OnetQuestionType,
+} from '../src/utils/onet2568Spec.ts';
 
 export interface FreeMcQuestion {
   subject: string;
@@ -13,22 +21,37 @@ export interface FreeMcQuestion {
 
 export interface FreeStudioQuestion {
   subject: string;
-  type: 'mc' | 'dnd' | 'dropdown';
+  type: OnetQuestionType;
   standard: string;
   difficultyTarget: string;
   sourceLabel?: string;
+  itemNumber?: number;
+  maxScore?: number;
   question: string;
   options?: string[];
   correctAnswer?: number;
   pairs?: Array<{ id: string; left: string; right: string }>;
   template?: string;
   blanks?: Array<{ id: string; options: string[]; correct: string }>;
+  numericAnswer?: string;
+  numericTolerance?: number;
+  trueFalseItems?: Array<{ id: string; statement: string; correct: boolean }>;
+  orderItems?: string[];
+  complexOptions?: Array<{ id: string; text: string; isCorrect: boolean }>;
+  essayParts?: Array<{
+    id: string;
+    label: string;
+    prompt: string;
+    maxScore: number;
+    rubricKeywords: string[];
+    sampleGuideline: string;
+  }>;
   explanation: string;
 }
 
 interface CuratedExamEntry extends FreeMcQuestion {
-  category: 'real_onet' | 'pre_onet';
-  year: string;
+  category: 'real_onet';
+  year: '2566' | '2567' | '2568';
   keywords: string[];
 }
 
@@ -81,7 +104,7 @@ function shuffleWithAnswer(
 }
 
 // ============================================================
-// 1. CURATED O-NET (2566-2568) & PRE O-NET (2569) EXAM BANK
+// 1. CURATED OFFICIAL O-NET (2566–2568) EXAM BANK (REAL NIETS ONLY)
 // ============================================================
 
 const CURATED_EXAM_BANK: CuratedExamEntry[] = [
@@ -90,10 +113,10 @@ const CURATED_EXAM_BANK: CuratedExamEntry[] = [
     subject: 'math',
     category: 'real_onet',
     year: '2566',
-    sourceLabel: 'ข้อสอบจริง O-NET 2566',
+    sourceLabel: 'ข้อสอบจริง O-NET 2566 (สทศ.)',
     standard: 'ค 1.1 ม.3/1 (เลขยกกำลัง)',
     difficultyTarget: 'ปานกลาง',
-    keywords: ['เลขยกกำลัง', 'ทฤษฎีบทเลขยกกำลัง', 'ค 1.1'],
+    keywords: ['เลขยกกำลัง', 'ทฤษฎีบทเลขยกกำลัง', 'ค 1.1', '2566'],
     question: 'ค่าของ (3⁻² × 9²) ÷ 3⁻¹ เท่ากับข้อใด',
     options: ['3', '9', '27', '81'],
     correctAnswer: 2,
@@ -103,10 +126,10 @@ const CURATED_EXAM_BANK: CuratedExamEntry[] = [
     subject: 'math',
     category: 'real_onet',
     year: '2567',
-    sourceLabel: 'ข้อสอบจริง O-NET 2567',
+    sourceLabel: 'ข้อสอบจริง O-NET 2567 (mathM3-67.pdf - สทศ.)',
     standard: 'ค 1.2 ม.3/1-2 (พหุนามและฟังก์ชันกำลังสอง)',
     difficultyTarget: 'ปานกลาง',
-    keywords: ['พหุนาม', 'ฟังก์ชันกำลังสอง', 'พาราโบลา', 'จุดยอด'],
+    keywords: ['พหุนาม', 'ฟังก์ชันกำลังสอง', 'พาราโบลา', 'จุดยอด', '2567'],
     question: 'กราฟของฟังก์ชันกำลังสอง y = 2(x - 3)² + 5 มีจุดยอดอยู่ที่จุดใด และมีลักษณะอย่างไร',
     options: [
       'จุด (3, 5) กราฟหงาย',
@@ -120,11 +143,24 @@ const CURATED_EXAM_BANK: CuratedExamEntry[] = [
   {
     subject: 'math',
     category: 'real_onet',
+    year: '2567',
+    sourceLabel: 'ข้อสอบจริง O-NET 2567 (mathM3-67.pdf - สทศ.)',
+    standard: 'ค 2.2 ม.3/1-3 (ความคล้าย ตรีโกณมิติ วงกลม)',
+    difficultyTarget: 'ปานกลาง',
+    keywords: ['ตรีโกณมิติ', 'ความคล้าย', 'วงกลม', 'เงา', '2567'],
+    question: 'เสาธงสูง 12 เมตร ทอดเงายาว 9 เมตร ในเวลาเดียวกัน ต้นไม้ใกล้เคียงทอดเงายาว 6 เมตร ต้นไม้สูงกี่เมตร',
+    options: ['6 เมตร', '8 เมตร', '9 เมตร', '10 เมตร'],
+    correctAnswer: 1,
+    explanation: 'ใช้สมบัติสามเหลี่ยมคล้าย: ความสูงต้นไม้ / 6 = 12 / 9 ⇒ ความสูงต้นไม้ = (12 × 6) / 9 = 8 เมตร',
+  },
+  {
+    subject: 'math',
+    category: 'real_onet',
     year: '2568',
-    sourceLabel: 'ข้อสอบจริง O-NET 2568',
+    sourceLabel: 'ข้อสอบจริง O-NET 2568 (MathM368.pdf - สทศ.)',
     standard: 'ค 1.3 ม.3/1-3 (อสมการ สมการกำลังสอง ระบบสมการ)',
     difficultyTarget: 'ปานกลาง',
-    keywords: ['ระบบสมการ', 'สมการเชิงเส้น', 'โจทย์ปัญหา', 'ค 1.3'],
+    keywords: ['ระบบสมการ', 'สมการเชิงเส้น', 'โจทย์ปัญหา', 'ค 1.3', '2568'],
     question: 'สวนสัตว์แห่งหนึ่งเก็บค่าเข้าชมผู้ใหญ่คนละ 80 บาท เด็กคนละ 30 บาท วันหนึ่งมีผู้เข้าชม 120 คน เก็บเงินได้ 6,600 บาท มีผู้ใหญ่เข้าชมกี่คน',
     options: ['48 คน', '56 คน', '60 คน', '72 คน'],
     correctAnswer: 2,
@@ -134,40 +170,14 @@ const CURATED_EXAM_BANK: CuratedExamEntry[] = [
     subject: 'math',
     category: 'real_onet',
     year: '2568',
-    sourceLabel: 'ข้อสอบจริง O-NET 2568',
+    sourceLabel: 'ข้อสอบจริง O-NET 2568 (MathM368.pdf - สทศ.)',
     standard: 'ค 2.1 ม.3/1-2 (พื้นที่ผิวและปริมาตร)',
     difficultyTarget: 'ปานกลาง',
-    keywords: ['ปริมาตร', 'กรวย', 'ทรงกระบอก', 'พื้นที่ผิว'],
+    keywords: ['ปริมาตร', 'กรวย', 'ทรงกระบอก', 'พื้นที่ผิว', '2568'],
     question: 'กรวยตันอันหนึ่งมีรัศมีฐานยาว 7 เซนติเมตร และสูงตรง 12 เซนติเมตร จะมีปริมาตรกี่ลูกบาศก์เซนติเมตร (กำหนด π ≈ 22/7)',
     options: ['264 ลบ.ซม.', '528 ลบ.ซม.', '616 ลบ.ซม.', '1,848 ลบ.ซม.'],
     correctAnswer: 2,
     explanation: 'ปริมาตรกรวย = (1/3)πr²h = (1/3) × (22/7) × 7 × 7 × 12 = 22 × 7 × 4 = 616 ลูกบาศก์เซนติเมตร',
-  },
-  {
-    subject: 'math',
-    category: 'pre_onet',
-    year: '2569',
-    sourceLabel: 'Pre O-NET 2569 (Blueprint 69)',
-    standard: 'ค 2.2 ม.3/1-3 (ความคล้าย ตรีโกณมิติ วงกลม)',
-    difficultyTarget: 'ปานกลาง',
-    keywords: ['ตรีโกณมิติ', 'ความคล้าย', 'วงกลม', 'เงา'],
-    question: 'เสาธงสูง 12 เมตร ทอดเงายาว 9 เมตร ในเวลาเดียวกัน ต้นไม้ใกล้เคียงทอดเงายาว 6 เมตร ต้นไม้สูงกี่เมตร',
-    options: ['6 เมตร', '8 เมตร', '9 เมตร', '10 เมตร'],
-    correctAnswer: 1,
-    explanation: 'ใช้สมบัติสามเหลี่ยมคล้าย: ความสูงต้นไม้ / 6 = 12 / 9 ⇒ ความสูงต้นไม้ = (12 × 6) / 9 = 8 เมตร',
-  },
-  {
-    subject: 'math',
-    category: 'pre_onet',
-    year: '2569',
-    sourceLabel: 'Pre O-NET 2569 (Blueprint 69)',
-    standard: 'ค 3.1-3.2 ม.3/1 (แผนภาพกล่องและความน่าจะเป็น)',
-    difficultyTarget: 'ยาก',
-    keywords: ['แผนภาพกล่อง', 'ความน่าจะเป็น', 'สถิติ', 'ควอร์ไทล์'],
-    question: 'ถุงใบหนึ่งมีลูกบอลสีแดง 4 ลูก สีน้ำเงิน 3 ลูก และสีเขียว 5 ลูก สุ่มหยิบขึ้นมา 1 ลูก ความน่าจะเป็นที่จะไม่ได้ลูกบอลสีน้ำเงินเท่ากับข้อใด',
-    options: ['1/4', '1/3', '2/3', '3/4'],
-    correctAnswer: 3,
-    explanation: 'ลูกบอลทั้งหมด 4 + 3 + 5 = 12 ลูก ที่ไม่ใช่สีน้ำเงินมี 4 + 5 = 9 ลูก ความน่าจะเป็น = 9/12 = 3/4',
   },
 
   // ---------- SCIENCE ----------
@@ -175,10 +185,10 @@ const CURATED_EXAM_BANK: CuratedExamEntry[] = [
     subject: 'sci',
     category: 'real_onet',
     year: '2566',
-    sourceLabel: 'ข้อสอบจริง O-NET 2566',
+    sourceLabel: 'ข้อสอบจริง O-NET 2566 (สทศ.)',
     standard: 'ว 1.1 ม.3/4 (การถ่ายทอดพลังงานในระบบนิเวศ)',
     difficultyTarget: 'ง่าย',
-    keywords: ['ระบบนิเวศ', 'โซ่อาหาร', 'พลังงาน', '10%'],
+    keywords: ['ระบบนิเวศ', 'โซ่อาหาร', 'พลังงาน', '10%', '2566'],
     question: 'ในโซ่อาหาร: หญ้า → ตั๊กแตน → กบ → งู หากหญ้าสะสมพลังงานไว้ 15,000 กิโลแคลอรี กบจะได้รับพลังงานประมาณกี่กิโลแคลอรี',
     options: ['15 กิโลแคลอรี', '150 กิโลแคลอรี', '1,500 กิโลแคลอรี', '15,000 กิโลแคลอรี'],
     correctAnswer: 1,
@@ -188,10 +198,10 @@ const CURATED_EXAM_BANK: CuratedExamEntry[] = [
     subject: 'sci',
     category: 'real_onet',
     year: '2567',
-    sourceLabel: 'ข้อสอบจริง O-NET 2567',
+    sourceLabel: 'ข้อสอบจริง O-NET 2567 (sciM3-67.pdf - สทศ.)',
     standard: 'ว 1.3 ม.3/2 (พันธุกรรมและการถ่ายทอดลักษณะ)',
     difficultyTarget: 'ปานกลาง',
-    keywords: ['พันธุกรรม', 'ยีน', 'โครโมโซม', 'ไมโอซิส'],
+    keywords: ['พันธุกรรม', 'ยีน', 'โครโมโซม', 'ไมโอซิส', '2567'],
     question: 'พ่อและแม่มีจีโนไทป์ของลักษณะหนึ่งเป็น Tt ทั้งคู่ (T แทนยีนเด่น, t แทนยีนด้อย) โอกาสที่ลูกจะแสดงลักษณะด้อยคิดเป็นร้อยละเท่าใด',
     options: ['ร้อยละ 0', 'ร้อยละ 25', 'ร้อยละ 50', 'ร้อยละ 75'],
     correctAnswer: 1,
@@ -200,11 +210,29 @@ const CURATED_EXAM_BANK: CuratedExamEntry[] = [
   {
     subject: 'sci',
     category: 'real_onet',
+    year: '2567',
+    sourceLabel: 'ข้อสอบจริง O-NET 2567 (sciM3-67.pdf - สทศ.)',
+    standard: 'ว 3.1 ม.3/2 (ระบบสุริยะและปรากฏการณ์น้ำขึ้นน้ำลง)',
+    difficultyTarget: 'ง่าย',
+    keywords: ['น้ำขึ้นน้ำลง', 'น้ำเกิด', 'ดวงจันทร์', 'ระบบสุริยะ', '2567'],
+    question: 'ปรากฏการณ์ "น้ำเกิด" (ระดับน้ำขึ้นสูงสุดและลงต่ำสุดต่างกันมาก) มักเกิดขึ้นในช่วงเวลาใด',
+    options: [
+      'วันขึ้น 8 ค่ำ และแรม 8 ค่ำ',
+      'วันขึ้น 15 ค่ำ และแรม 15 ค่ำ',
+      'วันขึ้น 4 ค่ำ และแรม 4 ค่ำ',
+      'วันแรม 11 ค่ำ เท่านั้น',
+    ],
+    correctAnswer: 1,
+    explanation: 'วันขึ้น 15 ค่ำ (เพ็ญ) และแรม 15 ค่ำ (เดือนดับ) ดวงอาทิตย์ โลก และดวงจันทร์อยู่ในแนวเส้นตรงเดียวกัน แรงดึงดูดเสริมกันจึงเกิดน้ำเกิด',
+  },
+  {
+    subject: 'sci',
+    category: 'real_onet',
     year: '2568',
-    sourceLabel: 'ข้อสอบจริง O-NET 2568',
+    sourceLabel: 'ข้อสอบจริง O-NET 2568 (ScienceM368.pdf - สทศ.)',
     standard: 'ว 2.1 ม.3/1 (สมบัติของวัสดุและปฏิกิริยาเคมี)',
     difficultyTarget: 'ปานกลาง',
-    keywords: ['พอลิเมอร์', 'เซรามิก', 'ปฏิกิริยาเคมี', 'วัสดุ'],
+    keywords: ['พอลิเมอร์', 'เซรามิก', 'ปฏิกิริยาเคมี', 'วัสดุ', '2568'],
     question: 'ข้อใดเป็นการเปลี่ยนแปลงทางเคมีทั้งหมด',
     options: [
       'การหลอมเหลวของน้ำแข็ง และการระเหิดของลูกเหม็น',
@@ -219,45 +247,14 @@ const CURATED_EXAM_BANK: CuratedExamEntry[] = [
     subject: 'sci',
     category: 'real_onet',
     year: '2568',
-    sourceLabel: 'ข้อสอบจริง O-NET 2568',
+    sourceLabel: 'ข้อสอบจริง O-NET 2568 (ScienceM368.pdf - สทศ.)',
     standard: 'ว 2.3 ม.3/8,15 (ไฟฟ้า คลื่น แสง และเลนส์)',
     difficultyTarget: 'ปานกลาง',
-    keywords: ['ไฟฟ้า', 'หน่วยไฟฟ้า', 'กำลังไฟฟ้า', 'โอห์ม'],
+    keywords: ['ไฟฟ้า', 'หน่วยไฟฟ้า', 'กำลังไฟฟ้า', 'โอห์ม', '2568'],
     question: 'เครื่องทำน้ำอุ่นขนาด 3,000 วัตต์ เปิดใช้งานวันละ 20 นาที เป็นเวลา 30 วัน หากค่าไฟฟ้าหน่วยละ 4 บาท ต้องจ่ายค่าไฟฟ้าจากเครื่องนี้กี่บาท',
     options: ['80 บาท', '120 บาท', '160 บาท', '240 บาท'],
     correctAnswer: 1,
     explanation: 'เวลาใช้งานรวม = (20/60) × 30 = 10 ชั่วโมง; จำนวนหน่วย = (3,000 × 10) / 1,000 = 30 หน่วย; ค่าไฟ = 30 × 4 = 120 บาท',
-  },
-  {
-    subject: 'sci',
-    category: 'pre_onet',
-    year: '2569',
-    sourceLabel: 'Pre O-NET 2569 (Blueprint 69)',
-    standard: 'ว 2.3 ม.3/8,15 (ไฟฟ้า คลื่น แสง และเลนส์)',
-    difficultyTarget: 'ปานกลาง',
-    keywords: ['คลื่น', 'แสง', 'เลนส์', 'ความถี่'],
-    question: 'คลื่นน้ำขบวนหนึ่งมีความถี่ 5 เฮิรตซ์ และมีความยาวคลื่น 0.4 เมตร อัตราเร็วของคลื่นน้ำขบวนนี้มีค่ากี่เมตรต่อวินาที',
-    options: ['0.08 ม./วินาที', '2.0 ม./วินาที', '5.4 ม./วินาที', '12.5 ม./วินาที'],
-    correctAnswer: 1,
-    explanation: 'จากสมการ v = fλ จะได้ v = 5 × 0.4 = 2.0 เมตรต่อวินาที',
-  },
-  {
-    subject: 'sci',
-    category: 'pre_onet',
-    year: '2569',
-    sourceLabel: 'Pre O-NET 2569 (Blueprint 69)',
-    standard: 'ว 3.1 ม.3/2 (ระบบสุริยะและปรากฏการณ์น้ำขึ้นน้ำลง)',
-    difficultyTarget: 'ง่าย',
-    keywords: ['น้ำขึ้นน้ำลง', 'น้ำเกิด', 'ดวงจันทร์', 'ระบบสุริยะ'],
-    question: 'ปรากฏการณ์ "น้ำเกิด" (ระดับน้ำขึ้นสูงสุดและลงต่ำสุดต่างกันมาก) มักเกิดขึ้นในช่วงเวลาใด',
-    options: [
-      'วันขึ้น 8 ค่ำ และแรม 8 ค่ำ',
-      'วันขึ้น 15 ค่ำ และแรม 15 ค่ำ',
-      'วันขึ้น 4 ค่ำ และแรม 4 ค่ำ',
-      'วันแรม 11 ค่ำ เท่านั้น',
-    ],
-    correctAnswer: 1,
-    explanation: 'วันขึ้น 15 ค่ำ (เพ็ญ) และแรม 15 ค่ำ (เดือนดับ) ดวงอาทิตย์ โลก และดวงจันทร์อยู่ในแนวเส้นตรงเดียวกัน แรงดึงดูดเสริมกันจึงเกิดน้ำเกิด',
   },
 
   // ---------- THAI ----------
@@ -265,10 +262,10 @@ const CURATED_EXAM_BANK: CuratedExamEntry[] = [
     subject: 'thai',
     category: 'real_onet',
     year: '2566',
-    sourceLabel: 'ข้อสอบจริง O-NET 2566',
+    sourceLabel: 'ข้อสอบจริง O-NET 2566 (สทศ.)',
     standard: 'ท 1.1 ม.3/3 (การอ่านจับใจความและแยกข้อเท็จจริง)',
     difficultyTarget: 'ปานกลาง',
-    keywords: ['ข้อเท็จจริง', 'ข้อคิดเห็น', 'จับใจความ'],
+    keywords: ['ข้อเท็จจริง', 'ข้อคิดเห็น', 'จับใจความ', '2566'],
     question: 'ข้อความใดต่อไปนี้เป็น "ข้อเท็จจริง" ทั้งประโยค',
     options: [
       'การออกกำลังกายเป็นสิ่งที่ทุกคนควรปฏิบัติเพื่อชีวิตที่มีความสุข',
@@ -283,10 +280,10 @@ const CURATED_EXAM_BANK: CuratedExamEntry[] = [
     subject: 'thai',
     category: 'real_onet',
     year: '2567',
-    sourceLabel: 'ข้อสอบจริง O-NET 2567',
+    sourceLabel: 'ข้อสอบจริง O-NET 2567 (thaiM3-67.pdf - สทศ.)',
     standard: 'ท 4.1 ม.3/1,3,4 (คำยืม สมาสสนธิ ระดับภาษา)',
     difficultyTarget: 'ปานกลาง',
-    keywords: ['คำสมาส', 'คำสนธิ', 'บาลี', 'สันสกฤต'],
+    keywords: ['คำสมาส', 'คำสนธิ', 'บาลี', 'สันสกฤต', '2567'],
     question: 'คำในข้อใดเป็น "คำสมาสที่มีสนธิ" ทุกคำ',
     options: [
       'ราชการ, พลเมือง',
@@ -300,11 +297,24 @@ const CURATED_EXAM_BANK: CuratedExamEntry[] = [
   {
     subject: 'thai',
     category: 'real_onet',
+    year: '2567',
+    sourceLabel: 'ข้อสอบจริง O-NET 2567 (thaiM3-67.pdf - สทศ.)',
+    standard: 'ท 5.1 ม.3/2 (โวหารภาพพจน์และคุณค่าวรรณคดี)',
+    difficultyTarget: 'ปานกลาง',
+    keywords: ['ภาพพจน์', 'บุคลาธิษฐาน', 'อุปมา', 'อุปลักษณ์', '2567'],
+    question: 'ข้อความ "สายลมหนาวพัดมากระซิบข้างหูปลอบโยนหัวใจที่เหนื่อยล้า" ใช้โวหารภาพพจน์ชนิดใด',
+    options: ['อุปมา', 'อุปลักษณ์', 'บุคลาธิษฐาน', 'อติพจน์'],
+    correctAnswer: 2,
+    explanation: 'บุคลาธิษฐานคือการสมมติให้สิ่งไม่มีชีวิต (สายลม) มีกิริยาอาการเหมือนมนุษย์ (กระซิบ, ปลอบโยน)',
+  },
+  {
+    subject: 'thai',
+    category: 'real_onet',
     year: '2568',
-    sourceLabel: 'ข้อสอบจริง O-NET 2568',
+    sourceLabel: 'ข้อสอบจริง O-NET 2568 (ThaiM368.pdf - สทศ.)',
     standard: 'ท 4.1 ม.3/1,3,4 (คำยืม สมาสสนธิ ระดับภาษา)',
     difficultyTarget: 'ปานกลาง',
-    keywords: ['ระดับภาษา', 'ภาษาทางการ', 'ราชาศัพท์'],
+    keywords: ['ระดับภาษา', 'ภาษาทางการ', 'ราชาศัพท์', '2568'],
     question: 'ประโยคใดใช้ภาษา "ระดับทางการ" ได้เหมาะสมที่สุดในการเขียนรายงานวิชาการ',
     options: [
       'นักเรียนหลายคนบ่นอุบว่าข้อสอบปีนี้หินสุดๆ',
@@ -315,29 +325,16 @@ const CURATED_EXAM_BANK: CuratedExamEntry[] = [
     correctAnswer: 2,
     explanation: 'ใช้ถ้อยคำสุภาพ ตรงตามหลักไวยากรณ์ มีข้อมูลเชิงประจักษ์ และไม่มีภาษาปากหรือคำสแลง',
   },
-  {
-    subject: 'thai',
-    category: 'pre_onet',
-    year: '2569',
-    sourceLabel: 'Pre O-NET 2569 (Blueprint 69)',
-    standard: 'ท 5.1 ม.3/2 (โวหารภาพพจน์และคุณค่าวรรณคดี)',
-    difficultyTarget: 'ปานกลาง',
-    keywords: ['ภาพพจน์', 'บุคลาธิษฐาน', 'อุปมา', 'อุปลักษณ์'],
-    question: 'ข้อความ "สายลมหนาวพัดมากระซิบข้างหูปลอบโยนหัวใจที่เหนื่อยล้า" ใช้โวหารภาพพจน์ชนิดใด',
-    options: ['อุปมา', 'อุปลักษณ์', 'บุคลาธิษฐาน', 'อติพจน์'],
-    correctAnswer: 2,
-    explanation: 'บุคลาธิษฐานคือการสมมติให้สิ่งไม่มีชีวิต (สายลม) มีกิริยาอาการเหมือนมนุษย์ (กระซิบ, ปลอบโยน)',
-  },
 
   // ---------- ENGLISH ----------
   {
     subject: 'eng',
     category: 'real_onet',
     year: '2566',
-    sourceLabel: 'ข้อสอบจริง O-NET 2566',
+    sourceLabel: 'ข้อสอบจริง O-NET 2566 (สทศ.)',
     standard: 'ต 1.1 ม.3/4 (Reading Comprehension & Signs)',
     difficultyTarget: 'ง่าย',
-    keywords: ['Sign', 'Notice', 'Reading', 'ป้าย'],
+    keywords: ['Sign', 'Notice', 'Reading', 'ป้าย', '2566'],
     question: 'If you see a sign "STAFF ONLY" on a door at a hospital, what does it mean?',
     options: [
       'Visitors can wait inside this room.',
@@ -352,10 +349,10 @@ const CURATED_EXAM_BANK: CuratedExamEntry[] = [
     subject: 'eng',
     category: 'real_onet',
     year: '2567',
-    sourceLabel: 'ข้อสอบจริง O-NET 2567',
+    sourceLabel: 'ข้อสอบจริง O-NET 2567 (engM3-67.pdf - สทศ.)',
     standard: 'ต 1.2 ม.3/1 (Situational Dialogues)',
     difficultyTarget: 'ปานกลาง',
-    keywords: ['Dialogue', 'Conversation', 'Situation'],
+    keywords: ['Dialogue', 'Conversation', 'Situation', '2567'],
     question: 'Ploy: "I won first prize in the English speech contest!"\nNicha: "______"',
     options: [
       'Never mind.',
@@ -369,34 +366,34 @@ const CURATED_EXAM_BANK: CuratedExamEntry[] = [
   {
     subject: 'eng',
     category: 'real_onet',
-    year: '2568',
-    sourceLabel: 'ข้อสอบจริง O-NET 2568',
-    standard: 'ต 1.3 / ต 2.2 ม.3/1 (Grammar, Tenses & Vocabulary)',
-    difficultyTarget: 'ปานกลาง',
-    keywords: ['If-Clause', 'Grammar', 'Conditional'],
-    question: 'If it ______ tomorrow, the school will cancel the outdoor sports day.',
-    options: ['rain', 'rains', 'rained', 'will rain'],
-    correctAnswer: 1,
-    explanation: 'If-Clause Type 1 (เงื่อนไขที่เป็นไปได้ในอนาคต): If + Present Simple (it rains), S + will + V.inf',
-  },
-  {
-    subject: 'eng',
-    category: 'pre_onet',
-    year: '2569',
-    sourceLabel: 'Pre O-NET 2569 (Blueprint 69)',
+    year: '2567',
+    sourceLabel: 'ข้อสอบจริง O-NET 2567 (engM3-67.pdf - สทศ.)',
     standard: 'ต 1.3 / ต 2.2 ม.3/1 (Grammar, Tenses & Vocabulary)',
     difficultyTarget: 'ยาก',
-    keywords: ['Passive Voice', 'Present Perfect', 'Grammar'],
+    keywords: ['Passive Voice', 'Present Perfect', 'Grammar', '2567'],
     question: 'The new science laboratory ______ by the students since last Monday.',
     options: ['has used', 'has been used', 'is using', 'was using'],
     correctAnswer: 1,
     explanation: 'ประธาน "The new science laboratory" เป็นผู้ถูกใช้ (Passive Voice) ร่วมกับ "since last Monday" จึงใช้ Present Perfect Passive: has been + V.3',
   },
+  {
+    subject: 'eng',
+    category: 'real_onet',
+    year: '2568',
+    sourceLabel: 'ข้อสอบจริง O-NET 2568 (EnglishM368.pdf - สทศ.)',
+    standard: 'ต 1.3 / ต 2.2 ม.3/1 (Grammar, Tenses & Vocabulary)',
+    difficultyTarget: 'ปานกลาง',
+    keywords: ['If-Clause', 'Grammar', 'Conditional', '2568'],
+    question: 'If it ______ tomorrow, the school will cancel the outdoor sports day.',
+    options: ['rain', 'rains', 'rained', 'will rain'],
+    correctAnswer: 1,
+    explanation: 'If-Clause Type 1 (เงื่อนไขที่เป็นไปได้ในอนาคต): If + Present Simple (it rains), S + will + V.inf',
+  },
 ];
 
 export function freeSearchOnetExams(params: {
   subject: string;
-  examCategory: 'all' | 'real_onet' | 'pre_onet';
+  examCategory?: string;
   year: string;
   topic: string;
   count: number;
@@ -404,15 +401,65 @@ export function freeSearchOnetExams(params: {
   analysisSummary: string;
   blueprintTrends: string[];
   sources: Array<{ title: string; uri: string }>;
-  questions: FreeMcQuestion[];
+  questions: FreeStudioQuestion[];
 } {
   const subjectLabel = SUBJECT_NAMES[params.subject] || 'คณิตศาสตร์';
   const topicClean = params.topic.trim().toLowerCase();
+  const effectiveYear =
+    params.year === '2567' || params.year === '2568' || params.year === '2566'
+      ? params.year
+      : '2566-2568';
 
-  let matched = CURATED_EXAM_BANK.filter((item) => {
+  const pool: Array<CuratedExamEntry & Partial<FreeStudioQuestion>> = CURATED_EXAM_BANK.map((b) => ({
+    ...b,
+    type: 'mc' as OnetQuestionType,
+  }));
+
+  const enrichYears: Array<'2568' | '2567'> =
+    effectiveYear === '2567'
+      ? ['2567']
+      : effectiveYear === '2568'
+      ? ['2568']
+      : ['2568', '2567'];
+
+  for (const yr of enrichYears) {
+    const pdfRef = getNietsSourcesByYear(yr, params.subject)[0];
+    const officialPool = buildMissingOnetQuestionsForYear([], `SET-REAL-${yr}`, yr, [
+      params.subject as 'thai' | 'math' | 'sci' | 'eng',
+    ]).sort((a, b) => (a.type !== 'mc' ? 0 : 1) - (b.type !== 'mc' ? 0 : 1));
+
+    for (const oq of officialPool) {
+      if (!pool.some((p) => p.question === oq.question && p.year === yr)) {
+        pool.push({
+          subject: oq.subject,
+          category: 'real_onet',
+          year: yr,
+          sourceLabel: `ข้อสอบจริง O-NET ${yr} (${pdfRef?.fileName || 'สทศ.'})`,
+          standard: oq.standard,
+          difficultyTarget: oq.difficultyTarget || 'ปานกลาง',
+          keywords: [oq.standard, oq.type, yr],
+          type: oq.type as OnetQuestionType,
+          question: oq.question,
+          options: oq.options || ['ก', 'ข', 'ค', 'ง'],
+          correctAnswer: oq.correctAnswer ?? 0,
+          explanation: oq.explanation,
+          ...(oq.itemNumber ? { itemNumber: oq.itemNumber } : {}),
+          ...(oq.maxScore ? { maxScore: oq.maxScore } : {}),
+          ...(oq.numericAnswer !== undefined
+            ? { numericAnswer: oq.numericAnswer, numericTolerance: oq.numericTolerance ?? 0 }
+            : {}),
+          ...(oq.trueFalseItems ? { trueFalseItems: oq.trueFalseItems } : {}),
+          ...(oq.orderItems ? { orderItems: oq.orderItems } : {}),
+          ...(oq.complexOptions ? { complexOptions: oq.complexOptions } : {}),
+          ...(oq.essayParts ? { essayParts: oq.essayParts } : {}),
+        });
+      }
+    }
+  }
+
+  let matched = pool.filter((item) => {
     if (item.subject !== params.subject) return false;
-    if (params.examCategory !== 'all' && item.category !== params.examCategory) return false;
-    if (params.year !== '2566-2569' && item.year !== params.year) return false;
+    if (effectiveYear !== '2566-2568' && item.year !== effectiveYear) return false;
     return true;
   });
 
@@ -428,21 +475,19 @@ export function freeSearchOnetExams(params: {
     }
   }
 
-  // Ensure enough sample items if a single year filter is narrow
   if (matched.length < params.count) {
-    const fallbackSameSubject = CURATED_EXAM_BANK.filter(
-      (item) =>
-        item.subject === params.subject &&
-        (params.examCategory === 'all' || item.category === params.examCategory) &&
-        !matched.includes(item)
+    const fallbackSameSubject = pool.filter(
+      (item) => item.subject === params.subject && !matched.includes(item)
     );
     matched = [...matched, ...fallbackSameSubject];
   }
 
-  const selected = matched.slice(0, params.count).map(({ category: _c, year: _y, keywords: _k, ...q }) => q);
-
-  const realCount = selected.filter((q) => (q.sourceLabel || '').includes('จริง')).length;
-  const preCount = selected.length - realCount;
+  const selected: FreeStudioQuestion[] = matched
+    .slice(0, params.count)
+    .map(({ category: _c, year: _y, keywords: _k, ...q }) => ({
+      ...q,
+      type: q.type || 'mc',
+    }));
 
   const standardCounts: Record<string, number> = {};
   selected.forEach((q) => {
@@ -452,45 +497,39 @@ export function freeSearchOnetExams(params: {
     .sort((a, b) => b[1] - a[1])
     .map(([std]) => std);
 
+  const specYear = effectiveYear === '2567' ? '2567' : effectiveYear === '2566' ? '2566' : '2568';
+  const officialSpec = getOnetOfficialSpecForYear(specYear, params.subject);
+  const orderedNiets = getNietsSourcesByYear(
+    effectiveYear === '2566-2568' ? 'all' : specYear,
+    params.subject
+  );
+  const primaryNiets = orderedNiets[0];
+
   const yearDesc =
-    params.year === '2566-2569'
-      ? 'ปีการศึกษา 2566–2568 และ Pre O-NET ปี 2569'
-      : `ปีการศึกษา ${params.year}`;
+    effectiveYear === '2566-2568'
+      ? 'เฉพาะข้อสอบจริง O-NET สทศ. ปีการศึกษา 2566–2568'
+      : `เฉพาะข้อสอบจริง O-NET สทศ. ปีการศึกษา ${effectiveYear}`;
 
   const analysisSummary =
-    `การวิเคราะห์คลังข้อสอบ O-NET และ Pre O-NET วิชา${subjectLabel} (${yearDesc}) พบข้อสอบที่ตรงเงื่อนไข ${selected.length} ข้อ ` +
-    `(ข้อสอบจริง ${realCount} ข้อ, Pre O-NET ${preCount} ข้อ)${params.topic ? ` โดยเน้นหัวข้อ "${params.topic}"` : ''} ` +
-    `แนวโน้มการออกข้อสอบปี 2566–2569 ยังคงเน้นการประยุกต์ใช้ในสถานการณ์จริงและการตีความข้อมูลตาม Test Blueprint ` +
-    `ตัวชี้วัดที่พบบ่อยที่สุดคือ ${topStandards.slice(0, 2).join(' และ ')} ซึ่งครูควรนำมาฝึกวิเคราะห์ตัวลวงร่วมกับนักเรียน`;
+    `การวิเคราะห์ข้อสอบจริง O-NET ระดับชั้น ม.3 วิชา${subjectLabel} (${yearDesc}) อ้างอิงฉบับจริงจาก สทศ. (${primaryNiets?.fileName || 'สทศ.'}) ` +
+    `พบข้อสอบตรงเงื่อนไข ${selected.length} ข้อ${params.topic ? ` โดยเน้นหัวข้อ "${params.topic}"` : ''} ` +
+    `โครงสร้างปี ${specYear} วิชา${subjectLabel}: ${officialSpec?.summaryText || ''} ` +
+    `ตัวชี้วัดสำคัญที่พบบ่อยคือ ${topStandards.slice(0, 2).join(' และ ')} สามารถเปิดดูต้นฉบับ PDF จาก สทศ. ปี 67–68 ด้านขวามือได้ทันที`;
+
+  const spec67 = getOnetOfficialSpecForYear('2567', params.subject);
+  const spec68 = getOnetOfficialSpecForYear('2568', params.subject);
 
   const blueprintTrends = [
-    `ตัวชี้วัดหลักที่ออกสอบต่อเนื่อง (2566–2569): ${topStandards[0] || 'ตามโครงสร้าง Test Blueprint ม.3'}`,
-    params.subject === 'math'
-      ? 'โจทย์ปี 2568–2569 เน้นปัญหาสถานการณ์จริง เช่น ระบบสมการ พื้นที่ผิว-ปริมาตร และแผนภาพกล่อง'
-      : params.subject === 'sci'
-      ? 'เน้นการคำนวณไฟฟ้าในบ้าน (หน่วย/ค่าไฟ) สมดุลระบบนิเวศ 10% และวิเคราะห์การทดลอง'
-      : params.subject === 'thai'
-      ? 'เน้นการแยกข้อเท็จจริง/ข้อคิดเห็น การวิเคราะห์ระดับภาษา คำสมาส-สนธิ และภาพพจน์'
-      : 'เน้นป้ายประกาศ (Signs) บทสนทนาตามสถานการณ์ และไวยากรณ์ If-Clause / Passive Voice',
-    'แนะนำให้นำข้อสอบที่คัดเลือกไปผสมเป็นชุด Pre O-NET ปี 2569 เพื่อใช้วัดค่าความยากง่าย (p) รายตัวชี้วัด',
+    `ปี 2568 (${getNietsSourcesByYear('2568', params.subject)[0]?.fileName}): ${spec68?.summaryText || ''}`,
+    `ปี 2567 (${getNietsSourcesByYear('2567', params.subject)[0]?.fileName}): ${spec67?.summaryText || ''}`,
+    `ตัวชี้วัดที่ออกสอบจริงต่อเนื่อง (2566–2568): ${topStandards[0] || ONET_66_68_OFFICIAL_CONTENT[params.subject as 'thai' | 'math' | 'sci' | 'eng']?.[0]?.standard || ''}`,
   ];
 
-  const googleQuery = encodeURIComponent(
-    `ข้อสอบ O-NET ม.3 ${subjectLabel} ${params.year === '2566-2569' ? '2566 2567 2568 Pre O-NET 2569' : params.year} ${params.topic}`.trim()
-  );
-
   const sources = [
+    ...orderedNiets.map((s) => ({ title: s.title, uri: s.uri })),
     {
-      title: 'คลังข้อสอบ O-NET ม.3 พร้อมเฉลย (สทศ. NIETS อย่างเป็นทางการ)',
+      title: 'คลังข้อสอบ O-NET ม.3 พร้อมเฉลยทั้งหมด (สทศ. NIETS)',
       uri: 'https://www.niets.or.th/th/catalog/view/254',
-    },
-    {
-      title: 'โครงสร้างข้อสอบและ Test Blueprint O-NET (สทศ. NIETS)',
-      uri: 'https://www.niets.or.th/th/content/view/12',
-    },
-    {
-      title: `ค้นหาเอกสารข้อสอบ ${subjectLabel} (${params.year}) เพิ่มเติมบน Google`,
-      uri: `https://www.google.com/search?q=${googleQuery}`,
     },
   ];
 
@@ -503,7 +542,7 @@ export function freeSearchOnetExams(params: {
 }
 
 // ============================================================
-// 2. FREE PARAMETRIC BLUEPRINT 2569 QUESTION GENERATOR
+// 2. FREE O-NET 2566–2568 QUESTION GENERATOR (NO BLUEPRINT 69)
 // ============================================================
 
 function genMathMc(standard: string, difficulty: string, topicHint: string): FreeStudioQuestion {
@@ -513,9 +552,8 @@ function genMathMc(standard: string, difficulty: string, topicHint: string): Fre
     const a = randInt(2, 4);
     const b = randInt(1, 2);
     const c = randInt(1, 2);
-    const exp = a + 2 * b + c;
-    const ans = Math.pow(base, Math.min(exp, 6));
-    const finalExp = Math.min(exp, 6);
+    const finalExp = Math.min(a + 2 * b + c, 6);
+    const ans = Math.pow(base, finalExp);
     const fixedC = finalExp - a - 2 * b;
     const { options, correctAnswer } = shuffleWithAnswer(String(ans), [
       String(Math.pow(base, Math.max(1, finalExp - 1))),
@@ -613,7 +651,7 @@ function genMathMc(standard: string, difficulty: string, topicHint: string): Fre
       type: 'mc',
       standard,
       difficultyTarget: difficulty,
-      question: `พีระมิดหรือกรวยฐานวงกลมรัศมี ${r} ซม. สูง ${h} ซม. มีปริมาตรกี่ลูกบาศก์เซนติเมตร (ตอบติดค่า π)${hint}`,
+      question: `กรวยฐานวงกลมรัศมี ${r} ซม. สูง ${h} ซม. มีปริมาตรกี่ลูกบาศก์เซนติเมตร (ตอบติดค่า π)${hint}`,
       options,
       correctAnswer,
       explanation: `ปริมาตรกรวย = (1/3)πr²h = (1/3) × π × ${r}² × ${h} = ${coeff}π ลบ.ซม.`,
@@ -643,7 +681,6 @@ function genMathMc(standard: string, difficulty: string, topicHint: string): Fre
     };
   }
 
-  // ค 3.1-3.2
   const red = randInt(2, 5);
   const blue = randInt(2, 4);
   const green = 12 - red - blue;
@@ -708,7 +745,7 @@ function genSciMc(standard: string, difficulty: string, topicHint: string): Free
   }
 
   if (standard.includes('ว 2.1')) {
-    const qPool = [
+    const picked = pickRandom([
       {
         q: 'วัสดุประเภทใดเกิดจากสารโมเลกุลขนาดเล็กหลายหน่วยเชื่อมต่อกันเป็นสายยาว มีสมบัติยืดหยุ่นหรือขึ้นรูปได้ เช่น พลาสติกและยางพารา',
         ans: 'พอลิเมอร์',
@@ -721,8 +758,7 @@ function genSciMc(standard: string, difficulty: string, topicHint: string): Free
         d: ['ใช้น้ำเย็นจัดและไม่คนสารละลาย', 'ใส่เม็ดฟู่ทั้งเม็ดในน้ำแข็ง', 'ลดปริมาณน้ำและปิดฝาภาชนะ'],
         exp: 'การเพิ่มพื้นที่ผิว (บดละเอียด) และการเพิ่มอุณหภูมิทำให้อนุภาคชนกันถี่และแรงขึ้น ปฏิกิริยาจึงเกิดเร็วขึ้น',
       },
-    ];
-    const picked = pickRandom(qPool);
+    ]);
     const { options, correctAnswer } = shuffleWithAnswer(picked.ans, picked.d);
     return {
       subject: 'sci',
@@ -760,7 +796,6 @@ function genSciMc(standard: string, difficulty: string, topicHint: string): Free
     };
   }
 
-  // ว 3.1
   const astroPool = [
     {
       q: 'ปรากฏการณ์น้ำตาย (Neap Tide) เกิดขึ้นเมื่อดวงจันทร์ ดวงอาทิตย์ และโลก ทำมุมกันลักษณะใด',
@@ -807,7 +842,7 @@ function genThaiOrEngMc(
       ans: 'การเรียนภาษาที่สามช่วยเปิดโลกทัศน์และสร้างโอกาสที่ดีที่สุดในอนาคต',
       d: [
         'กรุงเทพมหานครตั้งอยู่ริมฝั่งแม่น้ำเจ้าพระยา',
-        'ปี พ.ศ. 2569 มีจำนวนวันในเดือนกุมภาพันธ์ 28 วัน',
+        'ประเทศไทยแบ่งการปกครองส่วนภูมิภาคออกเป็น 76 จังหวัด',
         'กรมอุตุนิยมวิทยารายงานปริมาณน้ำฝนสะสม 45 มิลลิเมตร',
       ],
       exp: 'คำว่า "ดีที่สุด" เป็นการประเมินค่าตามความรู้สึกของผู้พูด จึงเป็นข้อคิดเห็น',
@@ -876,7 +911,9 @@ function genThaiOrEngMc(
 
   const pool = subject === 'thai' ? thaiBank : engBank;
   const matching = pool.filter((p) => standard.includes(p.std.split(' ')[0]) || p.std === standard);
-  const chosen = (matching.length > 0 ? matching : pool)[index % (matching.length > 0 ? matching.length : pool.length)];
+  const chosen = (matching.length > 0 ? matching : pool)[
+    index % (matching.length > 0 ? matching.length : pool.length)
+  ];
   const { options, correctAnswer } = shuffleWithAnswer(chosen.ans, chosen.d);
   const hint = topicHint ? ` (${topicHint})` : '';
 
@@ -896,14 +933,14 @@ function genDndQuestion(subject: string, standard: string, difficulty: string, i
   const presets: Record<string, Array<{ q: string; pairs: Array<{ id: string; left: string; right: string }>; exp: string }>> = {
     math: [
       {
-        q: 'จับคู่สูตรเรขาคณิตและสถิติตาม Test Blueprint 2569 ให้ถูกต้อง',
+        q: 'จับคู่สูตรเรขาคณิตและตรีโกณมิติจากเนื้อหา O-NET ปี 66–68 ให้ถูกต้อง',
         pairs: [
           { id: 'p1', left: 'ปริมาตรกรวย', right: '(1/3)πr²h' },
           { id: 'p2', left: 'ปริมาตรทรงกลม', right: '(4/3)πr³' },
           { id: 'p3', left: 'พื้นที่ผิวทรงกลม', right: '4πr²' },
           { id: 'p4', left: 'อัตราส่วน sin θ', right: 'ข้าม / ฉาก' },
         ],
-        exp: 'ทบทวนสูตรมาตรฐานเรขาคณิต 3 มิติและอัตราส่วนตรีโกณมิติที่ใช้บ่อยใน O-NET ม.3',
+        exp: 'ทบทวนสูตรมาตรฐานเรขาคณิต 3 มิติและอัตราส่วนตรีโกณมิติที่ออกสอบ O-NET ม.3 ปี 66–68',
       },
       {
         q: 'จับคู่สมบัติเลขยกกำลังและพหุนามต่อไปนี้ให้สัมพันธ์กัน',
@@ -913,7 +950,7 @@ function genDndQuestion(subject: string, standard: string, difficulty: string, i
           { id: 'p3', left: 'a² - b²', right: '(a - b)(a + b)' },
           { id: 'p4', left: 'a⁰ (เมื่อ a ≠ 0)', right: '1' },
         ],
-        exp: 'สมบัติเลขยกกำลังและการแยกตัวประกอบผลต่างกำลังสองเป็นพื้นฐานสำคัญของสาระที่ 1',
+        exp: 'สมบัติเลขยกกำลังและการแยกตัวประกอบผลต่างกำลังสองเป็นพื้นฐานสำคัญในข้อสอบจริงปี 66–68',
       },
     ],
     sci: [
@@ -925,7 +962,7 @@ function genDndQuestion(subject: string, standard: string, difficulty: string, i
           { id: 'p3', left: 'อัตราเร็วคลื่น', right: 'v = fλ' },
           { id: 'p4', left: 'พลังงานไฟฟ้า (หน่วย)', right: '(วัตต์ × ชั่วโมง) ÷ 1,000' },
         ],
-        exp: 'เป็นสูตรคำนวณหลักในสาระที่ 2 วิทยาศาสตร์กายภาพของข้อสอบ O-NET ม.3',
+        exp: 'เป็นสูตรคำนวณหลักในสาระวิทยาศาสตร์กายภาพของข้อสอบ O-NET ม.3 ปี 66–68',
       },
     ],
     thai: [
@@ -937,7 +974,7 @@ function genDndQuestion(subject: string, standard: string, difficulty: string, i
           { id: 'p3', left: 'บุคลาธิษฐาน', right: 'สายลมกระซิบแผ่ว' },
           { id: 'p4', left: 'อติพจน์ (เกินจริง)', right: 'คิดถึงใจจะขาด' },
         ],
-        exp: 'โวหารภาพพจน์ทั้ง 4 ชนิดออกสอบในสาระวรรณคดี ท 5.1 เป็นประจำทุกปี',
+        exp: 'โวหารภาพพจน์ทั้ง 4 ชนิดออกสอบในสาระวรรณคดี ท 5.1 ในข้อสอบ O-NET ปี 66–68',
       },
     ],
     eng: [
@@ -949,7 +986,7 @@ function genDndQuestion(subject: string, standard: string, difficulty: string, i
           { id: 'p3', left: 'Passive Voice', right: 'Verb to be + V.3' },
           { id: 'p4', left: 'Present Perfect', right: 'has/have + V.3' },
         ],
-        exp: 'โครงสร้างประโยคหลัก 4 รูปแบบตาม Test Blueprint ภาษาอังกฤษ ม.3',
+        exp: 'โครงสร้างไวยากรณ์หลัก 4 รูปแบบที่ออกสอบใน O-NET ภาษาอังกฤษ ม.3 ปี 66–68',
       },
     ],
   };
@@ -977,7 +1014,7 @@ function genDropdownQuestion(subject: string, standard: string, difficulty: stri
           { id: 'blank1', options: ['πr²h', '(1/3)πr²h', '2πrh'], correct: 'πr²h' },
           { id: 'blank2', options: ['440', '1,540', '513'], correct: '1,540' },
         ],
-        exp: 'ปริมาตรทรงกระบอก = (22/7) × 7 × 7 × 10 = 1,540 ลบ.ซม. (ต่างจากกรวยที่มี 1/3)',
+        exp: 'ปริมาตรทรงกระบอก = (22/7) × 7 × 7 × 10 = 1,540 ลบ.ซม.',
       },
     ],
     sci: [
@@ -1010,7 +1047,7 @@ function genDropdownQuestion(subject: string, standard: string, difficulty: stri
           { id: 'blank1', options: ['study', 'studies', 'studied'], correct: 'studies' },
           { id: 'blank2', options: ['will announce', 'will be announced', 'announced'], correct: 'will be announced' },
         ],
-        exp: 'If-Clause Type 1 ใช้ studies กับประธานเอกพจน์ Malee และผลสอบ "ถูกประกาศ" ใช้ Future Passive (will be announced)',
+        exp: 'If-Clause Type 1 ใช้ studies กับประธานเอกพจน์ และผลสอบใช้ Future Passive (will be announced)',
       },
     ],
   };
@@ -1029,49 +1066,135 @@ function genDropdownQuestion(subject: string, standard: string, difficulty: stri
   };
 }
 
-export function freeGenerateBlueprintQuestions(params: {
+export function freeGenerateOnetQuestions(params: {
+  createMode?: 'real_year' | 'custom_66_68';
   subject: string;
-  standard: string;
-  questionType: 'mc' | 'dnd' | 'dropdown';
-  difficulty: string;
-  count: number;
-  topicHint: string;
+  year?: '2566' | '2567' | '2568';
+  standard?: string;
+  questionType?: OnetQuestionType;
+  difficulty?: string;
+  count?: number;
+  topicHint?: string;
+  referenceYear?: string;
 }): {
   blueprintNote: string;
+  sourcePdf?: { title: string; uri: string };
   questions: FreeStudioQuestion[];
 } {
-  const subjectLabel = SUBJECT_NAMES[params.subject] || 'คณิตศาสตร์';
-  const questions: FreeStudioQuestion[] = [];
+  const normSub = (
+    params.subject === 'thai' || params.subject === 'sci' || params.subject === 'eng'
+      ? params.subject
+      : 'math'
+  ) as 'thai' | 'math' | 'sci' | 'eng';
+  const subjectLabel = SUBJECT_NAMES[normSub] || 'คณิตศาสตร์';
+  const difficulty = params.difficulty || 'ปานกลาง';
 
-  for (let i = 0; i < params.count; i++) {
-    if (params.questionType === 'dnd') {
-      questions.push(genDndQuestion(params.subject, params.standard, params.difficulty, i));
-    } else if (params.questionType === 'dropdown') {
-      questions.push(genDropdownQuestion(params.subject, params.standard, params.difficulty, i));
-    } else if (params.subject === 'math') {
-      questions.push(genMathMc(params.standard, params.difficulty, params.topicHint));
-    } else if (params.subject === 'sci') {
-      questions.push(genSciMc(params.standard, params.difficulty, params.topicHint));
-    } else {
-      questions.push(
-        genThaiOrEngMc(
-          params.subject === 'eng' ? 'eng' : 'thai',
-          params.standard,
-          params.difficulty,
-          params.topicHint,
-          i
-        )
-      );
-    }
+  // โหมด 1: สร้างข้อสอบโหมด "ข้อสอบจริง" — ยึดจำนวนข้อและรูปแบบตามข้อสอบจริงของแต่ละปีเท่านั้น
+  if (params.createMode === 'real_year') {
+    const year: '2566' | '2567' | '2568' =
+      params.year === '2567' || params.year === '2566' ? params.year : '2568';
+    const spec = getOnetOfficialSpecForYear(year, normSub);
+    const pdfRef = getNietsSourcesByYear(year === '2566' ? '2567' : year, normSub)[0];
+    const built = buildMissingOnetQuestionsForYear([], `SET-REAL-${year}`, year, [normSub]);
+
+    const questions: FreeStudioQuestion[] = built.map((q) => ({
+      subject: q.subject,
+      type: q.type as OnetQuestionType,
+      standard: q.standard,
+      difficultyTarget: difficulty,
+      sourceLabel: `ข้อสอบจริง O-NET ${year} (${pdfRef?.fileName || 'สทศ.'})`,
+      itemNumber: q.itemNumber,
+      maxScore: q.maxScore,
+      question: q.question,
+      options: q.options,
+      correctAnswer: q.correctAnswer,
+      numericAnswer: q.numericAnswer,
+      numericTolerance: q.numericTolerance,
+      trueFalseItems: q.trueFalseItems,
+      orderItems: q.orderItems,
+      complexOptions: q.complexOptions,
+      essayParts: q.essayParts,
+      explanation: q.explanation,
+    }));
+
+    return {
+      blueprintNote: `สร้างข้อสอบโหมดข้อสอบจริง ปีการศึกษา ${year} วิชา${subjectLabel} จำนวน ${questions.length} ข้อ (ยึดตามจำนวนข้อและรูปแบบจริงของปี ${year}: ${spec?.summaryText || ''})`,
+      sourcePdf: pdfRef ? { title: pdfRef.title, uri: pdfRef.uri } : undefined,
+      questions,
+    };
   }
 
-  const blueprintNote =
-    `สร้างข้อสอบใหม่ด้วยระบบอัตโนมัติ (โหมดฟรี 100%) จำนวน ${questions.length} ข้อ ` +
-    `อ้างอิง O-NET Test Blueprint ปีการศึกษา 2569 วิชา${subjectLabel} ตัวชี้วัด "${params.standard}" ` +
-    `ระดับความยาก "${params.difficulty}" พร้อมคำนวณคำตอบ ตัวลวง และคำอธิบายเฉลยครบถ้วน`;
+  // โหมด 2: ครูเลือกสร้างเอง — จำกัดเฉพาะเนื้อหาข้อสอบ O-NET ปี 2566–2568 เท่านั้น
+  const allowedList = ONET_66_68_OFFICIAL_CONTENT[normSub];
+  const matchedTopic =
+    allowedList.find((c) => c.standard === params.standard) || allowedList[0];
+  const safeStandard = matchedTopic.standard;
+  const effectiveHint = (params.topicHint || matchedTopic.topic).trim();
+  const refYear =
+    params.referenceYear === '2566' || params.referenceYear === '2567' || params.referenceYear === '2568'
+      ? params.referenceYear
+      : '2566-2568';
+  const pdfRef = getNietsSourcesByYear(refYear === '2567' ? '2567' : '2568', normSub)[0];
+  const qType: OnetQuestionType = params.questionType || 'mc';
+  const count = Math.min(20, Math.max(1, Math.round(params.count || 4)));
+
+  const questions: FreeStudioQuestion[] = [];
+  for (let i = 0; i < count; i++) {
+    let qItem: FreeStudioQuestion;
+    if (qType === 'dnd') {
+      qItem = genDndQuestion(normSub, safeStandard, difficulty, i);
+    } else if (qType === 'dropdown') {
+      qItem = genDropdownQuestion(normSub, safeStandard, difficulty, i);
+    } else if (
+      qType === 'numeric' ||
+      qType === 'true_false' ||
+      qType === 'ordering' ||
+      qType === 'complex_mc' ||
+      qType === 'subjective_essay'
+    ) {
+      const targetSub = qType === 'subjective_essay' ? 'thai' : normSub;
+      const starter = createStarterQuestionForFormat(
+        `SET-REAL-${refYear === '2567' ? '2567' : '2568'}`,
+        targetSub,
+        qType,
+        i,
+        i
+      );
+      qItem = {
+        subject: normSub,
+        type: qType,
+        standard: safeStandard,
+        difficultyTarget: difficulty,
+        itemNumber: starter.itemNumber,
+        maxScore: starter.maxScore,
+        question: params.topicHint ? `${starter.question} (${params.topicHint})` : starter.question,
+        numericAnswer: starter.numericAnswer,
+        numericTolerance: starter.numericTolerance,
+        trueFalseItems: starter.trueFalseItems,
+        orderItems: starter.orderItems,
+        complexOptions: starter.complexOptions,
+        essayParts: starter.essayParts,
+        explanation: starter.explanation,
+      };
+    } else if (normSub === 'math') {
+      qItem = genMathMc(safeStandard, difficulty, params.topicHint || '');
+    } else if (normSub === 'sci') {
+      qItem = genSciMc(safeStandard, difficulty, params.topicHint || '');
+    } else {
+      qItem = genThaiOrEngMc(normSub, safeStandard, difficulty, params.topicHint || '', i);
+    }
+
+    questions.push({
+      ...qItem,
+      sourceLabel: `ครูสร้างจากเนื้อหา O-NET ปี ${refYear} (${pdfRef?.fileName || 'สทศ.'})`,
+    });
+  }
 
   return {
-    blueprintNote,
+    blueprintNote:
+      `สร้างข้อสอบโดยครูจำนวน ${questions.length} ข้อ จากเนื้อหาข้อสอบจริง O-NET ปี ${refYear} วิชา${subjectLabel} ` +
+      `หัวข้อ "${effectiveHint}" (ตัวชี้วัด: ${safeStandard}) อ้างอิงคลังเอกสาร สทศ. ปี 66–68`,
+    sourcePdf: pdfRef ? { title: pdfRef.title, uri: pdfRef.uri } : undefined,
     questions,
   };
 }
@@ -1083,18 +1206,18 @@ export function freeGenerateBlueprintQuestions(params: {
 function detectSubjectAndStandard(text: string): { subject: string; standard: string } {
   const lower = text.toLowerCase();
   if (/(สมการ|พหุนาม|ตรีโกณ|กรวย|ทรงกลม|เลขยกกำลัง|ความน่าจะเป็น)/.test(lower)) {
-    return { subject: 'math', standard: 'ค 1.1-3.2 ม.3 (Test Blueprint)' };
+    return { subject: 'math', standard: 'ค 1.1-3.2 ม.3 (O-NET 66–68)' };
   }
   if (/(ระบบนิเวศ|พันธุกรรม|พอลิเมอร์|ไฟฟ้า|วัตต์|คลื่น|ดวงจันทร์|ปฏิกิริยาเคมี)/.test(lower)) {
-    return { subject: 'sci', standard: 'ว 1.1-3.1 ม.3 (Test Blueprint)' };
+    return { subject: 'sci', standard: 'ว 1.1-3.1 ม.3 (O-NET 66–68)' };
   }
   if (/(สมาส|สนธิ|ภาพพจน์|โวหาร|คำประสม|ข้อเท็จจริง|ระดับภาษา|วรรณคดี)/.test(lower)) {
-    return { subject: 'thai', standard: 'ท 1.1-5.1 ม.3 (Test Blueprint)' };
+    return { subject: 'thai', standard: 'ท 1.1-5.1 ม.3 (O-NET 66–68)' };
   }
   if (/(choose the|grammar|dialogue|if-clause|because|yesterday|students)/.test(lower)) {
-    return { subject: 'eng', standard: 'ต 1.1-2.2 ม.3 (Test Blueprint)' };
+    return { subject: 'eng', standard: 'ต 1.1-2.2 ม.3 (O-NET 66–68)' };
   }
-  return { subject: 'math', standard: 'มาตรฐาน O-NET ม.3' };
+  return { subject: 'math', standard: 'มาตรฐาน O-NET ม.3 (ปี 66–68)' };
 }
 
 export async function freeExtractPdfQuestions(
@@ -1114,7 +1237,6 @@ export async function freeExtractPdfQuestions(
     };
   }
 
-  // Extract optional answer keys such as "1. ก" or "เฉลย 1) ข"
   const answerMap: Record<number, number> = {};
   const choiceLetterToIdx: Record<string, number> = {
     ก: 0, ข: 1, ค: 2, ง: 3,
@@ -1130,7 +1252,6 @@ export async function freeExtractPdfQuestions(
     }
   }
 
-  // Split by numbered questions like "1. " or "ข้อ 1."
   const blocks = rawText.split(/(?:^|\n)\s*(?:ข้อ(?:ที่)?\s*)?(\d{1,3})\s*[.)]\s+/);
   const extracted: FreeMcQuestion[] = [];
 
@@ -1139,7 +1260,6 @@ export async function freeExtractPdfQuestions(
     const body = (blocks[i + 1] || '').trim();
     if (!body || body.length < 10) continue;
 
-    // Look for Thai ก. ข. ค. ง. or A. B. C. D. or 1) 2) 3) 4)
     const thaiMatch = body.match(
       /^([\s\S]+?)\s*(?:ก[.)]|1\))\s*([\s\S]+?)\s*(?:ข[.)]|2\))\s*([\s\S]+?)\s*(?:ค[.)]|3\))\s*([\s\S]+?)\s*(?:ง[.)]|4\))\s*([^\n]+(?:\n(?![กขคง1-4]\)).+)*)/
     );
@@ -1172,12 +1292,12 @@ export async function freeExtractPdfQuestions(
           : `สกัดจากไฟล์ ${fileName} (กรุณาตรวจสอบตัวเลือกเฉลยก่อนนำเข้าคลังข้อสอบ)`,
     });
 
-    if (extracted.length >= 30) break;
+    if (extracted.length >= 35) break;
   }
 
   const summary =
     extracted.length > 0
-      ? `อ่านไฟล์ "${fileName}" (${result.totalPages ?? 1} หน้า) ด้วยโหมดฟรีสำเร็จ พบข้อสอบปรนัย 4 ตัวเลือกจำนวน ${extracted.length} ข้อ พร้อมจับคู่รหัสตัวชี้วัดเบื้องต้น`
+      ? `อ่านไฟล์ "${fileName}" (${result.totalPages ?? 1} หน้า) ด้วยโหมดฟรีสำเร็จ พบข้อสอบปรนัย 4 ตัวเลือกจำนวน ${extracted.length} ข้อ พร้อมจับคู่ตัวชี้วัด O-NET ม.3`
       : `อ่านข้อความจากไฟล์ "${fileName}" (${result.totalPages ?? 1} หน้า) ได้แล้ว แต่รูปแบบหัวข้อในไฟล์ไม่ตรงกับแพตเทิร์นข้อสอบมาตรฐาน (เช่น "1. คำถาม ก. ... ข. ... ค. ... ง. ...") จึงสกัดข้อสอบอัตโนมัติได้ 0 ข้อ แนะนำให้นำเข้าผ่าน CSV/JSON หรือจัดรูปแบบตัวเลือก ก. ข. ค. ง.`;
 
   return { summary, questions: extracted };

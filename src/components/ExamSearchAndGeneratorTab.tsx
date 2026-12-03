@@ -3,35 +3,61 @@ import {
   BookOpen,
   CheckCircle2,
   ExternalLink,
+  FileCheck2,
   Globe,
   Loader2,
+  Lock,
   Plus,
   Search,
   Sparkles,
-  Target,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
   type CuratedExamJsonItem,
   filterAndAnalyzeExams,
-  generateBlueprintQuestionsClient,
+  generateCustomOnet66to68Client,
+  generateRealYearExamSetClient,
   getApiUrl,
   isStaticGitHubPagesHost,
   safeFetchJson,
 } from '../utils/clientOnetEngine';
+import {
+  getNietsSourcesByYear,
+  getOnetOfficialSpecForYear,
+  getQuestionTypeLabel,
+  NIETS_2567_OFFICIAL_PDF_SOURCES,
+  NIETS_2568_OFFICIAL_PDF_SOURCES,
+  ONET_66_68_OFFICIAL_CONTENT,
+  type OnetQuestionType,
+} from '../utils/onet2568Spec';
 
 export interface StudioQuestionItem {
   subject: string;
-  type: 'mc' | 'dnd' | 'dropdown';
+  type: OnetQuestionType;
   standard: string;
   difficultyTarget: string;
   sourceLabel?: string;
+  itemNumber?: number;
+  maxScore?: number;
   question: string;
   options?: string[];
   correctAnswer?: number;
   pairs?: Array<{ id: string; left: string; right: string }>;
   template?: string;
   blanks?: Array<{ id: string; options: string[]; correct: string }>;
+  numericAnswer?: string;
+  numericTolerance?: number;
+  trueFalseItems?: Array<{ id: string; statement: string; correct: boolean }>;
+  orderItems?: string[];
+  complexOptions?: Array<{ id: string; text: string; isCorrect: boolean }>;
+  essayParts?: Array<{
+    id: string;
+    label: string;
+    prompt: string;
+    maxScore: number;
+    rubricKeywords: string[];
+    sampleGuideline: string;
+  }>;
   explanation: string;
 }
 
@@ -45,33 +71,34 @@ interface BlueprintStandardRef {
 
 interface ExamSearchAndGeneratorTabProps {
   examSets: Array<{ id: string; title: string; category: string; year: string }>;
-  blueprintStandards: BlueprintStandardRef[];
+  blueprintStandards?: BlueprintStandardRef[];
   onImportQuestions: (examSetId: string, items: StudioQuestionItem[]) => void;
 }
 
-const SUBJECT_OPTIONS = [
+const SUBJECT_OPTIONS: Array<{ id: 'thai' | 'math' | 'sci' | 'eng'; name: string }> = [
+  { id: 'thai', name: 'ภาษาไทย' },
   { id: 'math', name: 'คณิตศาสตร์' },
   { id: 'sci', name: 'วิทยาศาสตร์' },
-  { id: 'thai', name: 'ภาษาไทย' },
   { id: 'eng', name: 'ภาษาอังกฤษ' },
 ];
 
 export function ExamSearchAndGeneratorTab({
   examSets,
-  blueprintStandards,
   onImportQuestions,
 }: ExamSearchAndGeneratorTabProps) {
   const [activeTool, setActiveTool] = useState<'search' | 'generate'>('search');
   const [engineMode, setEngineMode] = useState<'free' | 'ai'>('free');
 
-  // Search & Analyze state (2566-2568 & Pre O-NET 2569)
-  const [searchSubject, setSearchSubject] = useState('math');
-  const [searchCategory, setSearchCategory] = useState<'all' | 'real_onet' | 'pre_onet'>('all');
-  const [searchYear, setSearchYear] = useState('2566-2569');
+  // Search & Analyze state (ONLY real O-NET 2566–2568)
+  const [searchSubject, setSearchSubject] = useState<'thai' | 'math' | 'sci' | 'eng'>('math');
+  const [searchYear, setSearchYear] = useState<'2566-2568' | '2568' | '2567' | '2566'>('2566-2568');
   const [searchTopic, setSearchTopic] = useState('');
   const [searchCount, setSearchCount] = useState(4);
   const [searchTargetSetId, setSearchTargetSetId] = useState(
-    examSets.find((s) => s.id === 'SET-PRE-2569')?.id || examSets[0]?.id || 'SET-REAL-2567'
+    examSets.find((s) => s.id === 'SET-REAL-2568')?.id ||
+      examSets.find((s) => s.category === 'real_onet')?.id ||
+      examSets[0]?.id ||
+      'SET-REAL-2568'
   );
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -81,32 +108,62 @@ export function ExamSearchAndGeneratorTab({
   const [searchedQuestions, setSearchedQuestions] = useState<StudioQuestionItem[]>([]);
   const [selectedSearchIdx, setSelectedSearchIdx] = useState<Record<number, boolean>>({});
 
-  // Blueprint 2569 Generator state
-  const [genSubject, setGenSubject] = useState('math');
-  const subjectStandards = useMemo(
-    () => blueprintStandards.filter((b) => b.subject === genSubject),
-    [blueprintStandards, genSubject]
+  // Create Mode state (NO Blueprint — strictly Real Year Count OR Custom O-NET 66–68 content)
+  const [createMode, setCreateMode] = useState<'real_year' | 'custom_66_68'>('real_year');
+  const [genSubject, setGenSubject] = useState<'thai' | 'math' | 'sci' | 'eng'>('math');
+  const [realYear, setRealYear] = useState<'2568' | '2567' | '2566'>('2568');
+  const [customRefYear, setCustomRefYear] = useState<'2566-2568' | '2568' | '2567' | '2566'>('2566-2568');
+
+  const allowedTopics = useMemo(
+    () => ONET_66_68_OFFICIAL_CONTENT[genSubject],
+    [genSubject]
   );
   const [genStandard, setGenStandard] = useState(
-    blueprintStandards.find((b) => b.subject === 'math')?.standard || ''
+    ONET_66_68_OFFICIAL_CONTENT.math[0]?.standard || ''
   );
-  const [genType, setGenType] = useState<'mc' | 'dnd' | 'dropdown'>('mc');
+  const [genType, setGenType] = useState<OnetQuestionType>('mc');
   const [genDifficulty, setGenDifficulty] = useState<'ง่าย' | 'ปานกลาง' | 'ยาก'>('ปานกลาง');
   const [genCount, setGenCount] = useState(4);
   const [genTopicHint, setGenTopicHint] = useState('');
   const [genTargetSetId, setGenTargetSetId] = useState(
-    examSets.find((s) => s.id === 'SET-PRE-2569')?.id || examSets[0]?.id || 'SET-BANK'
+    examSets.find((s) => s.id === 'SET-REAL-2568')?.id ||
+      examSets[0]?.id ||
+      'SET-REAL-2568'
   );
   const [isGenerating, setIsGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
-  const [genBlueprintNote, setGenBlueprintNote] = useState('');
+  const [genNote, setGenNote] = useState('');
+  const [genSourcePdf, setGenSourcePdf] = useState<{ title: string; uri: string } | null>(null);
   const [generatedQuestions, setGeneratedQuestions] = useState<StudioQuestionItem[]>([]);
   const [selectedGenIdx, setSelectedGenIdx] = useState<Record<number, boolean>>({});
 
-  const handleSubjectChangeForGen = (subId: string) => {
+  const activeRealSpec = useMemo(
+    () => getOnetOfficialSpecForYear(realYear, genSubject),
+    [realYear, genSubject]
+  );
+  const activeRealPdf = useMemo(
+    () => getNietsSourcesByYear(realYear === '2566' ? '2567' : realYear, genSubject)[0],
+    [realYear, genSubject]
+  );
+
+  const handleSubjectChangeForGen = (subId: 'thai' | 'math' | 'sci' | 'eng') => {
     setGenSubject(subId);
-    const firstStd = blueprintStandards.find((b) => b.subject === subId)?.standard || '';
-    setGenStandard(firstStd);
+    const firstTopic = ONET_66_68_OFFICIAL_CONTENT[subId]?.[0]?.standard || '';
+    setGenStandard(firstTopic);
+    const spec = getOnetOfficialSpecForYear('2568', subId);
+    if (spec && !spec.formats.some((f) => f.type === genType) && genType !== 'dnd' && genType !== 'dropdown') {
+      setGenType('mc');
+    }
+  };
+
+  const handleRealYearChange = (yr: '2568' | '2567' | '2566') => {
+    setRealYear(yr);
+    const matchingSet = examSets.find(
+      (s) => s.id === `SET-REAL-${yr}` || (s.category === 'real_onet' && String(s.year) === yr)
+    );
+    if (matchingSet) {
+      setGenTargetSetId(matchingSet.id);
+    }
   };
 
   const handleSearchExams = async () => {
@@ -117,7 +174,7 @@ export function ExamSearchAndGeneratorTab({
         analysisSummary?: string;
         blueprintTrends?: string[];
         sources?: Array<{ title: string; uri: string }>;
-        questions?: Array<Omit<StudioQuestionItem, 'type'>>;
+        questions?: Array<Partial<StudioQuestionItem>>;
       };
 
       if (engineMode === 'free') {
@@ -126,7 +183,7 @@ export function ExamSearchAndGeneratorTab({
         const bank = await safeFetchJson<CuratedExamJsonItem[]>(examJsonUrl);
         data = filterAndAnalyzeExams(bank, {
           subject: searchSubject,
-          examCategory: searchCategory,
+          examCategory: 'real_onet',
           year: searchYear,
           topic: searchTopic,
           count: searchCount,
@@ -134,20 +191,20 @@ export function ExamSearchAndGeneratorTab({
       } else {
         if (isStaticGitHubPagesHost()) {
           throw new Error(
-            'GitHub Pages เป็น Static Hosting ไม่สามารถรัน Express API (/api/search-onet-exams) ได้โดยตรง กรุณาเลือก "โหมดฟรี 100%" หรือนำ Backend (server.ts) ไป Deploy บน Render / Railway / Cloud Run แล้วตั้งค่า VITE_API_BASE_URL'
+            'GitHub Pages เป็น Static Hosting ไม่สามารถรัน Express API (/api/search-onet-exams) ได้โดยตรง กรุณาเลือก "โหมดฟรี 100%" หรือเชื่อมต่อ Backend ผ่าน VITE_API_BASE_URL'
           );
         }
         data = await safeFetchJson<{
           analysisSummary?: string;
           blueprintTrends?: string[];
           sources?: Array<{ title: string; uri: string }>;
-          questions?: Array<Omit<StudioQuestionItem, 'type'>>;
+          questions?: Array<Partial<StudioQuestionItem>>;
         }>(getApiUrl('/api/search-onet-exams'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             subject: searchSubject,
-            examCategory: searchCategory,
+            examCategory: 'real_onet',
             year: searchYear,
             topic: searchTopic,
             count: searchCount,
@@ -160,8 +217,26 @@ export function ExamSearchAndGeneratorTab({
       setSearchTrends(Array.isArray(data.blueprintTrends) ? data.blueprintTrends : []);
       setSearchSources(Array.isArray(data.sources) ? data.sources : []);
       const qs: StudioQuestionItem[] = (data.questions ?? []).map((q) => ({
-        ...q,
-        type: 'mc',
+        subject: q.subject || searchSubject,
+        type: (q.type as OnetQuestionType) || 'mc',
+        standard: q.standard || 'มาตรฐาน O-NET ม.3',
+        difficultyTarget: q.difficultyTarget || 'ปานกลาง',
+        sourceLabel: q.sourceLabel,
+        itemNumber: q.itemNumber,
+        maxScore: q.maxScore,
+        question: q.question || '',
+        options: q.options,
+        correctAnswer: q.correctAnswer,
+        pairs: q.pairs,
+        template: q.template,
+        blanks: q.blanks,
+        numericAnswer: q.numericAnswer,
+        numericTolerance: q.numericTolerance,
+        trueFalseItems: q.trueFalseItems,
+        orderItems: q.orderItems,
+        complexOptions: q.complexOptions,
+        essayParts: q.essayParts,
+        explanation: q.explanation || '',
       }));
       setSearchedQuestions(qs);
       const allSelected: Record<number, boolean> = {};
@@ -176,49 +251,65 @@ export function ExamSearchAndGeneratorTab({
     }
   };
 
-  const handleGenerateBlueprintQuestions = async () => {
+  const handleGenerateQuestions = async () => {
     setIsGenerating(true);
     setGenError(null);
     try {
       let data: {
+        note?: string;
         blueprintNote?: string;
+        sourcePdf?: { title: string; uri: string };
         questions?: StudioQuestionItem[];
       };
 
       if (engineMode === 'free') {
-        data = generateBlueprintQuestionsClient({
-          subject: genSubject,
-          standard: genStandard,
-          questionType: genType,
-          difficulty: genDifficulty,
-          count: genCount,
-          topicHint: genTopicHint,
-        });
-      } else {
-        if (isStaticGitHubPagesHost()) {
-          throw new Error(
-            'GitHub Pages ไม่รองรับ Express API (/api/generate-blueprint-questions) กรุณาเลือก "โหมดฟรี 100%" หรือเชื่อมต่อ Backend ผ่าน VITE_API_BASE_URL'
-          );
-        }
-        data = await safeFetchJson<{
-          blueprintNote?: string;
-          questions?: StudioQuestionItem[];
-        }>(getApiUrl('/api/generate-blueprint-questions'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+        if (createMode === 'real_year') {
+          data = generateRealYearExamSetClient({
+            subject: genSubject,
+            year: realYear,
+            difficulty: genDifficulty,
+          });
+        } else {
+          data = generateCustomOnet66to68Client({
             subject: genSubject,
             standard: genStandard,
             questionType: genType,
             difficulty: genDifficulty,
             count: genCount,
             topicHint: genTopicHint,
+            referenceYear: customRefYear,
+          });
+        }
+      } else {
+        if (isStaticGitHubPagesHost()) {
+          throw new Error(
+            'GitHub Pages ไม่รองรับ Express API (/api/generate-onet-questions) กรุณาเลือก "โหมดฟรี 100%" หรือเชื่อมต่อ Backend ผ่าน VITE_API_BASE_URL'
+          );
+        }
+        data = await safeFetchJson<{
+          blueprintNote?: string;
+          sourcePdf?: { title: string; uri: string };
+          questions?: StudioQuestionItem[];
+        }>(getApiUrl('/api/generate-onet-questions'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            createMode,
+            subject: genSubject,
+            year: realYear,
+            standard: genStandard,
+            questionType: genType,
+            difficulty: genDifficulty,
+            count: genCount,
+            topicHint: genTopicHint,
+            referenceYear: customRefYear,
             mode: engineMode,
           }),
         });
       }
 
-      setGenBlueprintNote(data.blueprintNote || '');
+      setGenNote(data.note || data.blueprintNote || '');
+      setGenSourcePdf(data.sourcePdf || null);
       const qs = Array.isArray(data.questions) ? data.questions : [];
       setGeneratedQuestions(qs);
       const allSelected: Record<number, boolean> = {};
@@ -245,17 +336,118 @@ export function ExamSearchAndGeneratorTab({
     onImportQuestions(genTargetSetId, chosen);
   };
 
+  const renderQuestionPreviewBody = (q: StudioQuestionItem) => (
+    <>
+      {q.type === 'mc' && q.options && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
+          {q.options.map((opt, oIdx) => (
+            <div
+              key={oIdx}
+              className={`px-3 py-1.5 rounded-lg border ${
+                oIdx === q.correctAnswer
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800 font-bold'
+                  : 'border-slate-200 bg-white text-slate-600'
+              }`}
+            >
+              {['ก', 'ข', 'ค', 'ง'][oIdx]}. {opt}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {q.type === 'numeric' && (
+        <div className="px-3 py-2 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-900 font-bold">
+          คำตอบตัวเลขที่ถูกต้อง: <span className="font-mono">{q.numericAnswer}</span>
+        </div>
+      )}
+
+      {q.type === 'true_false' && q.trueFalseItems && (
+        <div className="space-y-1 text-xs">
+          {q.trueFalseItems.map((tf) => (
+            <div key={tf.id} className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 flex justify-between gap-2">
+              <span>{tf.statement}</span>
+              <strong className={tf.correct ? 'text-emerald-700 shrink-0' : 'text-rose-700 shrink-0'}>
+                {tf.correct ? 'ถูก' : 'ผิด'}
+              </strong>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {q.type === 'ordering' && q.orderItems && (
+        <div className="p-2.5 rounded-xl bg-white border border-slate-200 text-xs space-y-1">
+          {q.orderItems.map((step, sIdx) => (
+            <div key={sIdx} className="text-slate-700">
+              <strong>ลำดับ {sIdx + 1}:</strong> {step}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {q.type === 'complex_mc' && q.complexOptions && (
+        <div className="space-y-1 text-xs">
+          {q.complexOptions.map((opt, oIdx) => (
+            <div
+              key={opt.id}
+              className={`px-3 py-1.5 rounded-lg border ${
+                opt.isCorrect
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800 font-bold'
+                  : 'border-slate-200 bg-white text-slate-600'
+              }`}
+            >
+              ({oIdx + 1}) {opt.text} {opt.isCorrect ? '✓ ถูก' : ''}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {q.type === 'subjective_essay' && q.essayParts && (
+        <div className="space-y-1.5 text-xs">
+          {q.essayParts.map((part) => (
+            <div key={part.id} className="p-2.5 rounded-xl bg-amber-50 border border-amber-200">
+              <div className="font-bold text-amber-900">
+                {part.label} ({part.maxScore} คะแนน)
+              </div>
+              <div className="text-slate-700 mt-0.5">{part.prompt}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {q.type === 'dnd' && q.pairs && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
+          {q.pairs.map((p) => (
+            <div key={p.id} className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700">
+              {p.left} ➔ <strong>{p.right}</strong>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {q.type === 'dropdown' && (
+        <div className="p-3 rounded-xl bg-white border border-slate-200 text-xs space-y-1">
+          <div className="text-slate-800">{q.template}</div>
+          {(q.blanks ?? []).map((b, bIdx) => (
+            <div key={b.id} className="text-emerald-700">
+              • ช่อง {bIdx + 1}: <strong>{b.correct}</strong> (ตัวเลือก: {b.options.join(', ')})
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+
   return (
     <div className="space-y-6">
-      {/* Mode Switch Header */}
+      {/* Header */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h2 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
-            <Sparkles className="w-5 h-5 text-indigo-600" />
-            <span>ศูนย์ค้นหา วิเคราะห์ข้อสอบ (2566–2569) และสร้างข้อสอบ Test Blueprint ปี 69</span>
+            <FileCheck2 className="w-5 h-5 text-indigo-600" />
+            <span>ศูนย์ค้นหา วิเคราะห์ และสร้างข้อสอบจริง O-NET (ปีการศึกษา 2566–2568)</span>
           </h2>
           <p className="text-xs text-slate-500 mt-1">
-            ค้นหาแนวข้อสอบจริง O-NET / Pre O-NET พร้อมแหล่งอ้างอิงจากเว็บ หรือสร้างข้อสอบใหม่ให้ตรงตาม O-NET Test Blueprint ปีการศึกษา 2569
+            อ้างอิงเฉพาะเอกสารข้อสอบจริง สทศ. ปี 2566–2568 (ยกเลิกการสร้างข้อสอบตาม Blueprint) • โหมดข้อสอบจริงล็อกจำนวนข้อตามแต่ละปี
           </p>
         </div>
 
@@ -304,7 +496,7 @@ export function ExamSearchAndGeneratorTab({
               }`}
             >
               <Globe className="w-4 h-4" />
-              <span>ค้นหา & วิเคราะห์ (ปี 66–69)</span>
+              <span>ค้นหา &amp; วิเคราะห์ข้อสอบจริง (66–68)</span>
             </button>
             <button
               type="button"
@@ -315,14 +507,14 @@ export function ExamSearchAndGeneratorTab({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <Target className="w-4 h-4" />
-              <span>สร้างข้อสอบ Blueprint ปี 69</span>
+              <Sparkles className="w-4 h-4" />
+              <span>สร้างข้อสอบ (ข้อสอบจริง / ครูสร้างเอง)</span>
             </button>
           </div>
         </div>
       </div>
 
-      {/* PANEL 1: SEARCH & ANALYZE REAL / PRE O-NET (2566-2569) */}
+      {/* PANEL 1: SEARCH & ANALYZE REAL O-NET EXAMS ONLY (2566–2568) */}
       {activeTool === 'search' && (
         <div className="space-y-5">
           <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
@@ -331,7 +523,7 @@ export function ExamSearchAndGeneratorTab({
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">กลุ่มสาระวิชา</label>
                 <select
                   value={searchSubject}
-                  onChange={(e) => setSearchSubject(e.target.value)}
+                  onChange={(e) => setSearchSubject(e.target.value as 'thai' | 'math' | 'sci' | 'eng')}
                   className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
                 >
                   {SUBJECT_OPTIONS.map((s) => (
@@ -343,31 +535,32 @@ export function ExamSearchAndGeneratorTab({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">ประเภทข้อสอบ</label>
-                <select
-                  value={searchCategory}
-                  onChange={(e) =>
-                    setSearchCategory(e.target.value as 'all' | 'real_onet' | 'pre_onet')
-                  }
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
-                >
-                  <option value="all">ทั้งหมด (ข้อสอบจริง + Pre O-NET)</option>
-                  <option value="real_onet">เฉพาะข้อสอบจริง O-NET (สทศ.)</option>
-                  <option value="pre_onet">เฉพาะข้อสอบ Pre O-NET</option>
-                </select>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">แหล่งข้อมูลอ้างอิง</label>
+                <div className="w-full px-3 py-2.5 rounded-xl border border-indigo-200 bg-indigo-50 text-xs font-extrabold text-indigo-800 flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                  <span>เฉพาะข้อสอบจริง O-NET (สทศ.)</span>
+                </div>
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">ปีการศึกษา</label>
                 <select
                   value={searchYear}
-                  onChange={(e) => setSearchYear(e.target.value)}
+                  onChange={(e) => {
+                    const yr = e.target.value as '2566-2568' | '2568' | '2567' | '2566';
+                    setSearchYear(yr);
+                    if (yr !== '2566-2568') {
+                      const matchedSet = examSets.find(
+                        (s) => s.id === `SET-REAL-${yr}` || (s.category === 'real_onet' && String(s.year) === yr)
+                      );
+                      if (matchedSet) setSearchTargetSetId(matchedSet.id);
+                    }
+                  }}
                   className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
                 >
-                  <option value="2566-2569">ทั้งหมด (ปี 2566 – Pre O-NET 2569)</option>
-                  <option value="2569">Pre O-NET ปี 2569</option>
-                  <option value="2568">ปีการศึกษา 2568</option>
-                  <option value="2567">ปีการศึกษา 2567</option>
+                  <option value="2566-2568">ข้อสอบจริงทั้งหมด (ปี 2566–2568)</option>
+                  <option value="2568">ปีการศึกษา 2568 (PDF สทศ. ล่าสุด)</option>
+                  <option value="2567">ปีการศึกษา 2567 (PDF สทศ.)</option>
                   <option value="2566">ปีการศึกษา 2566</option>
                 </select>
               </div>
@@ -394,7 +587,7 @@ export function ExamSearchAndGeneratorTab({
                   type="text"
                   value={searchTopic}
                   onChange={(e) => setSearchTopic(e.target.value)}
-                  placeholder="ระบุหัวข้อหรือตัวชี้วัดที่ต้องการค้นหาเพิ่ม (เช่น ฟังก์ชันกำลังสอง, วงจรไฟฟ้า, คำสมาส, If-Clause)..."
+                  placeholder="ระบุหัวข้อหรือตัวชี้วัด O-NET ปี 66–68 (เช่น ฟังก์ชันกำลังสอง, ไฟฟ้า, คำสมาส, If-Clause)..."
                   className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
@@ -412,10 +605,82 @@ export function ExamSearchAndGeneratorTab({
                 ) : (
                   <>
                     <Globe className="w-4 h-4" />
-                    <span>ค้นหา & วิเคราะห์ข้อสอบ</span>
+                    <span>ค้นหา &amp; วิเคราะห์ข้อสอบจริง</span>
                   </>
                 )}
               </button>
+            </div>
+
+            {/* Official NIETS PDF Reference Box (Year 2568 & Year 2567) */}
+            <div className="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-extrabold text-indigo-900">
+                  เอกสารข้อสอบจริง O-NET ม.3 อย่างเป็นทางการจาก สทศ. (ปีการศึกษา 2567 และ 2568)
+                </div>
+                <span className="text-[11px] font-bold text-indigo-700">
+                  คลิกเปิดดูไฟล์ PDF ต้นฉบับเพื่อเทียบข้อสอบรายข้อ
+                </span>
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-[11px] font-extrabold text-slate-700">
+                  ปีการศึกษา 2568 (สอบล่าสุด):
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                  {NIETS_2568_OFFICIAL_PDF_SOURCES.map((pdf) => {
+                    const isCurrent =
+                      pdf.subject === searchSubject && (searchYear === '2568' || searchYear === '2566-2568');
+                    return (
+                      <a
+                        key={pdf.fileName}
+                        href={pdf.uri}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-colors ${
+                          isCurrent
+                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                            : 'bg-white text-slate-700 border-indigo-200 hover:border-indigo-400 hover:text-indigo-700'
+                        }`}
+                      >
+                        <span className="truncate">
+                          {pdf.subjectName} ({pdf.fileName})
+                        </span>
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                      </a>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2 pt-1 border-t border-indigo-200/70">
+                <div className="text-[11px] font-extrabold text-slate-700">
+                  ปีการศึกษา 2567:
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                  {NIETS_2567_OFFICIAL_PDF_SOURCES.map((pdf) => {
+                    const isCurrent =
+                      pdf.subject === searchSubject && (searchYear === '2567' || searchYear === '2566-2568');
+                    return (
+                      <a
+                        key={pdf.fileName}
+                        href={pdf.uri}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-colors ${
+                          isCurrent
+                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                            : 'bg-white text-slate-700 border-indigo-200 hover:border-indigo-400 hover:text-indigo-700'
+                        }`}
+                      >
+                        <span className="truncate">
+                          {pdf.subjectName} ({pdf.fileName})
+                        </span>
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                      </a>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
 
             {searchError && (
@@ -445,7 +710,7 @@ export function ExamSearchAndGeneratorTab({
               <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
                 <div className="flex items-center gap-2 text-base font-extrabold text-slate-900">
                   <BookOpen className="w-5 h-5 text-indigo-600" />
-                  <span>บทวิเคราะห์แนวข้อสอบและโครงสร้าง Blueprint</span>
+                  <span>บทวิเคราะห์ข้อสอบจริง O-NET (อ้างอิง สทศ. ปี 2566–2568)</span>
                 </div>
                 <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">
                   {searchSummary}
@@ -454,7 +719,7 @@ export function ExamSearchAndGeneratorTab({
                 {searchTrends.length > 0 && (
                   <div className="pt-3 border-t border-slate-100 space-y-2">
                     <div className="text-xs font-extrabold text-indigo-700">
-                      ตัวชี้วัดและจุดเน้นที่พบจากการวิเคราะห์:
+                      โครงสร้างและจุดเน้นจากเอกสารข้อสอบจริง สทศ.:
                     </div>
                     <ul className="space-y-1.5 text-xs text-slate-700">
                       {searchTrends.map((trend, i) => (
@@ -471,28 +736,22 @@ export function ExamSearchAndGeneratorTab({
               <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-3">
                 <div className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
                   <Globe className="w-4 h-4 text-indigo-600" />
-                  <span>แหล่งอ้างอิงที่ค้นพบ ({searchSources.length})</span>
+                  <span>เอกสารต้นฉบับ สทศ. ({searchSources.length})</span>
                 </div>
-                {searchSources.length === 0 ? (
-                  <p className="text-xs text-slate-500">
-                    วิเคราะห์จากโครงสร้างมาตรฐาน Test Blueprint สทศ.
-                  </p>
-                ) : (
-                  <div className="space-y-2 max-h-72 overflow-y-auto">
-                    {searchSources.map((src, i) => (
-                      <a
-                        key={i}
-                        href={src.uri}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex items-start justify-between gap-2 p-2.5 rounded-xl border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40 text-xs transition-colors"
-                      >
-                        <span className="font-semibold text-indigo-700 line-clamp-2">{src.title}</span>
-                        <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
-                      </a>
-                    ))}
-                  </div>
-                )}
+                <div className="space-y-2 max-h-80 overflow-y-auto">
+                  {searchSources.map((src, i) => (
+                    <a
+                      key={i}
+                      href={src.uri}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-start justify-between gap-2 p-2.5 rounded-xl border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40 text-xs transition-colors"
+                    >
+                      <span className="font-semibold text-indigo-700 line-clamp-2">{src.title}</span>
+                      <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                    </a>
+                  ))}
+                </div>
               </div>
             </div>
           )}
@@ -502,7 +761,7 @@ export function ExamSearchAndGeneratorTab({
               <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
                 <div>
                   <h3 className="font-extrabold text-slate-900 text-base">
-                    ข้อสอบที่ค้นพบและวิเคราะห์ ({searchedQuestions.length} ข้อ)
+                    ตัวอย่างข้อสอบจริง O-NET ที่ค้นพบ ({searchedQuestions.length} ข้อ)
                   </h3>
                   <p className="text-xs text-slate-500">เลือกข้อสอบที่ต้องการเพื่อนำเข้าคลังข้อสอบของโรงเรียน</p>
                 </div>
@@ -553,6 +812,9 @@ export function ExamSearchAndGeneratorTab({
                       />
                       <div className="flex-1 space-y-2">
                         <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 font-extrabold">
+                            {getQuestionTypeLabel(q.type, true)}
+                          </span>
                           <span className="font-bold text-indigo-700">{q.standard}</span>
                           {q.sourceLabel && (
                             <span className="text-slate-500">• อ้างอิง: {q.sourceLabel}</span>
@@ -562,20 +824,7 @@ export function ExamSearchAndGeneratorTab({
                         <p className="font-bold text-sm text-slate-900 whitespace-pre-line">
                           {idx + 1}. {q.question}
                         </p>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
-                          {(q.options ?? []).map((opt, oIdx) => (
-                            <div
-                              key={oIdx}
-                              className={`px-3 py-1.5 rounded-lg border ${
-                                oIdx === q.correctAnswer
-                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800 font-bold'
-                                  : 'border-slate-200 bg-white text-slate-600'
-                              }`}
-                            >
-                              {['ก', 'ข', 'ค', 'ง'][oIdx]}. {opt}
-                            </div>
-                          ))}
-                        </div>
+                        {renderQuestionPreviewBody(q)}
                         <p className="text-xs text-slate-600 bg-slate-50 p-2.5 rounded-xl">
                           <strong>เฉลยละเอียด:</strong> {q.explanation}
                         </p>
@@ -589,113 +838,303 @@ export function ExamSearchAndGeneratorTab({
         </div>
       )}
 
-      {/* PANEL 2: GENERATE QUESTIONS REFERENCING O-NET TEST BLUEPRINT 2569 */}
+      {/* PANEL 2: CREATE QUESTIONS (STRICTLY REAL YEAR MODE OR CUSTOM O-NET 66–68 CONTENT) */}
       {activeTool === 'generate' && (
         <div className="space-y-5">
+          {/* Sub-mode Switcher */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setCreateMode('real_year');
+                setGenError(null);
+              }}
+              className={`p-4 rounded-2xl border-2 text-left transition-all ${
+                createMode === 'real_year'
+                  ? 'border-indigo-600 bg-indigo-50/70 shadow-sm'
+                  : 'border-slate-200 bg-white hover:border-slate-300'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-extrabold text-sm text-slate-900">
+                  1. โหมดข้อสอบจริง (ยึดจำนวนข้อตามข้อสอบจริงแต่ละปี)
+                </span>
+                <Lock className="w-4 h-4 text-indigo-600 shrink-0" />
+              </div>
+              <p className="text-xs text-slate-500 mt-1">
+                สร้างข้อสอบทั้งชุดโดยล็อกจำนวนข้อและรูปแบบให้ตรงกับข้อสอบจริง สทศ. ปี 2566, 2567 หรือ 2568 เท่านั้น
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setCreateMode('custom_66_68');
+                setGenError(null);
+              }}
+              className={`p-4 rounded-2xl border-2 text-left transition-all ${
+                createMode === 'custom_66_68'
+                  ? 'border-emerald-600 bg-emerald-50/70 shadow-sm'
+                  : 'border-slate-200 bg-white hover:border-slate-300'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-extrabold text-sm text-slate-900">
+                  2. โหมดครูเลือกสร้างเอง (เนื้อหา O-NET ปี 66–68 เท่านั้น)
+                </span>
+                <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
+              </div>
+              <p className="text-xs text-slate-500 mt-1">
+                เลือกเรื่อง ตัวชี้วัด และรูปแบบข้อสอบได้เอง ภายในขอบเขตเนื้อหาข้อสอบจริง O-NET ปี 2566–2568
+              </p>
+            </button>
+          </div>
+
           <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">กลุ่มสาระวิชา</label>
-                <select
-                  value={genSubject}
-                  onChange={(e) => handleSubjectChangeForGen(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
-                >
-                  {SUBJECT_OPTIONS.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            {createMode === 'real_year' ? (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                      ปีการศึกษาข้อสอบจริง
+                    </label>
+                    <select
+                      value={realYear}
+                      onChange={(e) => handleRealYearChange(e.target.value as '2568' | '2567' | '2566')}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
+                    >
+                      <option value="2568">ปีการศึกษา 2568 (สทศ. ล่าสุด)</option>
+                      <option value="2567">ปีการศึกษา 2567 (สทศ.)</option>
+                      <option value="2566">ปีการศึกษา 2566 (สทศ.)</option>
+                    </select>
+                  </div>
 
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  มาตรฐานและตัวชี้วัด (O-NET Test Blueprint ปี 2569)
-                </label>
-                <select
-                  value={genStandard}
-                  onChange={(e) => setGenStandard(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
-                >
-                  {subjectStandards.map((b) => (
-                    <option key={b.id} value={b.standard}>
-                      {b.standard} (น้ำหนัก {b.targetWeightPercent}%)
-                    </option>
-                  ))}
-                </select>
-              </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">กลุ่มสาระวิชา</label>
+                    <select
+                      value={genSubject}
+                      onChange={(e) =>
+                        handleSubjectChangeForGen(e.target.value as 'thai' | 'math' | 'sci' | 'eng')
+                      }
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
+                    >
+                      {SUBJECT_OPTIONS.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">รูปแบบข้อสอบ</label>
-                <select
-                  value={genType}
-                  onChange={(e) => setGenType(e.target.value as 'mc' | 'dnd' | 'dropdown')}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
-                >
-                  <option value="mc">ปรนัย 4 ตัวเลือก</option>
-                  <option value="dnd">ลากวางจับคู่ (Drag & Drop)</option>
-                  <option value="dropdown">เลือกเติมคำ (Dropdown)</option>
-                </select>
-              </div>
-            </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                      จำนวนข้อ (ล็อกตามข้อสอบจริงปี {realYear})
+                    </label>
+                    <div className="w-full px-3 py-2.5 rounded-xl border border-indigo-200 bg-indigo-50 text-sm font-extrabold text-indigo-900 flex items-center justify-between">
+                      <span>{activeRealSpec?.totalQuestions || 0} ข้อ (ยึดตามปี {realYear})</span>
+                      <Lock className="w-4 h-4 text-indigo-600 shrink-0" />
+                    </div>
+                  </div>
+                </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 items-end">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">ระดับความยาก</label>
-                <select
-                  value={genDifficulty}
-                  onChange={(e) => setGenDifficulty(e.target.value as 'ง่าย' | 'ปานกลาง' | 'ยาก')}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
-                >
-                  <option value="ง่าย">ระดับพื้นฐาน (ง่าย)</option>
-                  <option value="ปานกลาง">ระดับมาตรฐาน O-NET (ปานกลาง)</option>
-                  <option value="ยาก">ระดับคิดวิเคราะห์ขั้นสูง (ยาก)</option>
-                </select>
-              </div>
+                {activeRealSpec && (
+                  <div className="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-extrabold text-indigo-900">
+                        โครงสร้างข้อสอบจริง O-NET ปี {realYear} — วิชา{activeRealSpec.subjectName}
+                      </span>
+                      {activeRealPdf && (
+                        <a
+                          href={activeRealPdf.uri}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-700 font-bold hover:bg-indigo-600 hover:text-white transition-colors"
+                        >
+                          <span>เปิด PDF ต้นฉบับ ({activeRealPdf.fileName})</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                    </div>
+                    <p className="text-xs text-indigo-900 font-semibold">{activeRealSpec.summaryText}</p>
+                    <div className="flex flex-wrap gap-2">
+                      {activeRealSpec.formats.map((f) => (
+                        <span
+                          key={f.type}
+                          className="px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-[11px] font-bold text-slate-700"
+                        >
+                          {f.shortLabel}: {f.count} ข้อ
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">จำนวนข้อที่สร้าง</label>
-                <select
-                  value={genCount}
-                  onChange={(e) => setGenCount(Number(e.target.value))}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
-                >
-                  <option value={3}>3 ข้อ</option>
-                  <option value={4}>4 ข้อ</option>
-                  <option value={6}>6 ข้อ</option>
-                  <option value={8}>8 ข้อ</option>
-                </select>
-              </div>
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <div className="flex items-center gap-2">
+                    <label className="text-xs font-bold text-slate-700">ระดับความยาก:</label>
+                    <select
+                      value={genDifficulty}
+                      onChange={(e) => setGenDifficulty(e.target.value as 'ง่าย' | 'ปานกลาง' | 'ยาก')}
+                      className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white"
+                    >
+                      <option value="ง่าย">ระดับพื้นฐาน (ง่าย)</option>
+                      <option value="ปานกลาง">ระดับมาตรฐาน O-NET (ปานกลาง)</option>
+                      <option value="ยาก">ระดับคิดวิเคราะห์ (ยาก)</option>
+                    </select>
+                  </div>
 
-              <div className="sm:col-span-2 flex gap-3">
-                <input
-                  type="text"
-                  value={genTopicHint}
-                  onChange={(e) => setGenTopicHint(e.target.value)}
-                  placeholder="บริบทเสริม (เช่น โจทย์ปัญหาในชีวิตประจำวัน, กราฟข้อมูล)..."
-                  className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-                <button
-                  type="button"
-                  disabled={isGenerating}
-                  onClick={handleGenerateBlueprintQuestions}
-                  className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-bold flex items-center gap-2 whitespace-nowrap shrink-0"
-                >
-                  {isGenerating ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>กำลังสร้างข้อสอบ...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="w-4 h-4" />
-                      <span>สร้างข้อสอบ Blueprint 69</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
+                  <button
+                    type="button"
+                    disabled={isGenerating}
+                    onClick={handleGenerateQuestions}
+                    className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-bold flex items-center gap-2 whitespace-nowrap"
+                  >
+                    {isGenerating ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>กำลังสร้างชุดข้อสอบจริง...</span>
+                      </>
+                    ) : (
+                      <>
+                        <FileCheck2 className="w-4 h-4" />
+                        <span>
+                          สร้างชุดข้อสอบจริงปี {realYear} ({activeRealSpec?.totalQuestions || 0} ข้อ)
+                        </span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">กลุ่มสาระวิชา</label>
+                    <select
+                      value={genSubject}
+                      onChange={(e) =>
+                        handleSubjectChangeForGen(e.target.value as 'thai' | 'math' | 'sci' | 'eng')
+                      }
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
+                    >
+                      {SUBJECT_OPTIONS.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                      เนื้อหาและตัวชี้วัด (เฉพาะเนื้อหา O-NET ปี 2566–2568)
+                    </label>
+                    <select
+                      value={genStandard}
+                      onChange={(e) => setGenStandard(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
+                    >
+                      {allowedTopics.map((item) => (
+                        <option key={item.standard} value={item.standard}>
+                          {item.topic} [{item.years}]
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">รูปแบบข้อสอบ</label>
+                    <select
+                      value={genType}
+                      onChange={(e) => setGenType(e.target.value as OnetQuestionType)}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
+                    >
+                      <option value="mc">ปรนัย 4 ตัวเลือก 1 คำตอบ</option>
+                      <option value="numeric">ระบายคำตอบที่เป็นตัวเลข (คณิต)</option>
+                      <option value="true_false">ถูก-ผิด (คณิต)</option>
+                      <option value="ordering">เรียงลำดับ (วิทย์ / อังกฤษ)</option>
+                      <option value="complex_mc">ปรนัยเลือกตอบเชิงซ้อน (วิทย์/ไทย)</option>
+                      <option value="subjective_essay">อัตนัย 2 ข้อย่อย 30 คะแนน (ไทย)</option>
+                      <option value="dnd">ลากวางจับคู่ (Drag &amp; Drop)</option>
+                      <option value="dropdown">เลือกเติมคำ (Dropdown)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 items-end">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                      ปีเนื้อหาอ้างอิง (66–68)
+                    </label>
+                    <select
+                      value={customRefYear}
+                      onChange={(e) =>
+                        setCustomRefYear(e.target.value as '2566-2568' | '2568' | '2567' | '2566')
+                      }
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
+                    >
+                      <option value="2566-2568">รวมปี 2566–2568</option>
+                      <option value="2568">เฉพาะปี 2568</option>
+                      <option value="2567">เฉพาะปี 2567</option>
+                      <option value="2566">เฉพาะปี 2566</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">ระดับความยาก</label>
+                    <select
+                      value={genDifficulty}
+                      onChange={(e) => setGenDifficulty(e.target.value as 'ง่าย' | 'ปานกลาง' | 'ยาก')}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
+                    >
+                      <option value="ง่าย">ระดับพื้นฐาน (ง่าย)</option>
+                      <option value="ปานกลาง">ระดับมาตรฐาน O-NET (ปานกลาง)</option>
+                      <option value="ยาก">ระดับคิดวิเคราะห์ (ยาก)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">จำนวนข้อที่สร้าง</label>
+                    <select
+                      value={genCount}
+                      onChange={(e) => setGenCount(Number(e.target.value))}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
+                    >
+                      <option value={1}>1 ข้อ</option>
+                      <option value={2}>2 ข้อ</option>
+                      <option value={3}>3 ข้อ</option>
+                      <option value={4}>4 ข้อ</option>
+                      <option value={6}>6 ข้อ</option>
+                      <option value={8}>8 ข้อ</option>
+                      <option value={10}>10 ข้อ</option>
+                    </select>
+                  </div>
+
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={genTopicHint}
+                      onChange={(e) => setGenTopicHint(e.target.value)}
+                      placeholder="บริบทเสริม..."
+                      className="flex-1 min-w-0 px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                    <button
+                      type="button"
+                      disabled={isGenerating}
+                      onClick={handleGenerateQuestions}
+                      className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                    >
+                      {isGenerating ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-4 h-4" />
+                      )}
+                      <span>สร้างข้อสอบ</span>
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
 
             {genError && (
               <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex flex-wrap items-center justify-between gap-2">
@@ -719,9 +1158,22 @@ export function ExamSearchAndGeneratorTab({
             )}
           </div>
 
-          {genBlueprintNote && (
-            <div className="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-200 text-xs text-indigo-900">
-              <strong>ความสอดคล้องกับ O-NET Test Blueprint ปี 2569:</strong> {genBlueprintNote}
+          {genNote && (
+            <div className="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-200 text-xs text-indigo-900 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <strong>ข้อมูลอ้างอิงชุดข้อสอบ:</strong> {genNote}
+              </div>
+              {genSourcePdf && (
+                <a
+                  href={genSourcePdf.uri}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-700 font-bold hover:bg-indigo-600 hover:text-white shrink-0"
+                >
+                  <span>ดู PDF สทศ.</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              )}
             </div>
           )}
 
@@ -730,7 +1182,7 @@ export function ExamSearchAndGeneratorTab({
               <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
                 <div>
                   <h3 className="font-extrabold text-slate-900 text-base">
-                    ข้อสอบที่สร้างตาม Blueprint ปี 2569 ({generatedQuestions.length} ข้อ)
+                    ข้อสอบที่สร้างจากคลัง O-NET ปี 66–68 ({generatedQuestions.length} ข้อ)
                   </h3>
                   <p className="text-xs text-slate-500">ตรวจสอบความถูกต้องก่อนบันทึกลงชุดข้อสอบ</p>
                 </div>
@@ -781,64 +1233,19 @@ export function ExamSearchAndGeneratorTab({
                       />
                       <div className="flex-1 space-y-2">
                         <div className="flex flex-wrap items-center gap-2 text-xs">
-                          <span className="font-bold text-indigo-700">{q.standard}</span>
-                          <span className="text-slate-500">• ระดับ: {q.difficultyTarget}</span>
-                          <span className="text-slate-500">
-                            •{' '}
-                            {q.type === 'mc'
-                              ? 'ปรนัย 4 ตัวเลือก'
-                              : q.type === 'dnd'
-                              ? 'ลากวางจับคู่'
-                              : 'เลือกเติมคำ'}
+                          <span className="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 font-extrabold">
+                            {getQuestionTypeLabel(q.type, true)}
                           </span>
+                          <span className="font-bold text-indigo-700">{q.standard}</span>
+                          {q.sourceLabel && (
+                            <span className="text-slate-500">• อ้างอิง: {q.sourceLabel}</span>
+                          )}
+                          <span className="text-slate-500">• ระดับ: {q.difficultyTarget}</span>
                         </div>
-
                         <p className="font-bold text-sm text-slate-900 whitespace-pre-line">
                           {idx + 1}. {q.question}
                         </p>
-
-                        {q.type === 'mc' && q.options && (
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
-                            {q.options.map((opt, oIdx) => (
-                              <div
-                                key={oIdx}
-                                className={`px-3 py-1.5 rounded-lg border ${
-                                  oIdx === q.correctAnswer
-                                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800 font-bold'
-                                    : 'border-slate-200 bg-white text-slate-600'
-                                }`}
-                              >
-                                {['ก', 'ข', 'ค', 'ง'][oIdx]}. {opt}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-
-                        {q.type === 'dnd' && q.pairs && (
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
-                            {q.pairs.map((p) => (
-                              <div
-                                key={p.id}
-                                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700"
-                              >
-                                {p.left} ➔ <strong>{p.right}</strong>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-
-                        {q.type === 'dropdown' && (
-                          <div className="p-3 rounded-xl bg-white border border-slate-200 text-xs space-y-1">
-                            <div className="text-slate-800">{q.template}</div>
-                            {(q.blanks ?? []).map((b, bIdx) => (
-                              <div key={b.id} className="text-emerald-700">
-                                • ช่อง {bIdx + 1}: <strong>{b.correct}</strong> (ตัวเลือก:{' '}
-                                {b.options.join(', ')})
-                              </div>
-                            ))}
-                          </div>
-                        )}
-
+                        {renderQuestionPreviewBody(q)}
                         <p className="text-xs text-slate-600 bg-slate-50 p-2.5 rounded-xl">
                           <strong>เฉลยละเอียด:</strong> {q.explanation}
                         </p>

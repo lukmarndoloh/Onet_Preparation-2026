@@ -40,6 +40,39 @@ import {
   saveGasWebAppUrl,
   type SyncDatabasePayload,
 } from '../utils/googleSheetsSync';
+import {
+  buildMissingOnet2568Questions,
+  buildMissingOnetQuestionsForYear,
+  computeOnet2568QuotaStatus,
+  createDefaultEssayParts,
+  getOnet2568Spec,
+  getOnetOfficialSpecForYear,
+  getQuestionTypeLabel,
+  isRealOnet2568ExamSet,
+  ONET_66_68_OFFICIAL_CONTENT,
+  type ComplexMcOption,
+  type EssayPartSpec,
+  type OnetQuestionData,
+  type OnetQuestionType,
+  type TrueFalseSubItem,
+} from '../utils/onet2568Spec';
+import {
+  ComplexMcQuestionView,
+  evaluateQuestionAnswer,
+  hasStudentAnsweredQuestion,
+  NumericQuestionView,
+  OnetQuestionReviewDiff,
+  OrderingQuestionView,
+  SubjectiveEssayQuestionView,
+  TrueFalseQuestionView,
+} from './OnetAdvancedQuestionViews';
+import { Onet2568BlueprintQuotaCard } from './Onet2568BlueprintQuotaCard';
+import {
+  buildOnet2568JsonTemplate,
+  formatImportSummaryText,
+  parseJsonQuestionsImport,
+  type JsonQuestionParseResult,
+} from '../utils/jsonQuestionImporter';
 
 // ==========================================
 // 1. TYPES, INITIAL DATA & O-NET M.3 TEST BLUEPRINT
@@ -57,22 +90,10 @@ interface QuestionBlank {
   correct: string;
 }
 
-interface QuestionItem {
-  id: string;
-  instanceId?: string;
-  subject: string;
-  examSetId: string;
-  type: 'mc' | 'dnd' | 'dropdown' | string;
-  standard: string;
-  difficultyTarget?: string;
-  question: string;
-  options?: string[];
-  correctAnswer?: number;
+type QuestionItem = OnetQuestionData & {
   pairs?: QuestionPair[];
-  template?: string;
   blanks?: QuestionBlank[];
-  explanation: string;
-}
+};
 
 interface ExamSetItem {
   id: string;
@@ -94,7 +115,9 @@ interface ExamResultDetail {
   questionId: string;
   instanceId?: string;
   isCorrect: boolean;
-  userAnswer?: number | Record<string, string>;
+  earnedPoints?: number;
+  maxPoints?: number;
+  userAnswer?: any;
 }
 
 interface ExamResult {
@@ -216,13 +239,12 @@ const BLUEPRINT_GUIDES: Record<string, BlueprintGuide> = {
 
 // ชุดข้อสอบ (Exam Sets) เริ่มต้นในฐานข้อมูล
 const INITIAL_EXAM_SETS: ExamSetItem[] = [
-  { id: 'SET-PRE-2569', category: 'pre_onet', year: '2569', title: 'ข้อสอบ Pre O-NET ปีการศึกษา 2569 (Test Blueprint 69)', description: 'ชุดข้อสอบจำลองตามโครงสร้าง Test Blueprint ปีการศึกษา 2569' },
-  { id: 'SET-REAL-2568', category: 'real_onet', year: '2568', title: 'ข้อสอบจริง O-NET ปีการศึกษา 2568', description: 'ข้อสอบมาตรฐาน สทศ. รอบสอบจริง ประจำปีการศึกษา 2568' },
-  { id: 'SET-REAL-2567', category: 'real_onet', year: '2567', title: 'ข้อสอบจริง O-NET ปีการศึกษา 2567', description: 'ข้อสอบมาตรฐาน สทศ. รอบสอบจริง ประจำปีการศึกษา 2567' },
-  { id: 'SET-REAL-2566', category: 'real_onet', year: '2566', title: 'ข้อสอบจริง O-NET ปีการศึกษา 2566', description: 'ข้อสอบมาตรฐาน สทศ. รอบสอบจริง ประจำปีการศึกษา 2566' },
-  { id: 'SET-PRE-1', category: 'pre_onet', year: '2568', title: 'ข้อสอบ Pre O-NET ครั้งที่ 1 (ระดับเขตพื้นที่)', description: 'ชุดข้อสอบจำลองสนามสอบ Pre O-NET วัดความพร้อมก่อนสอบจริง' },
-  { id: 'SET-PRE-2', category: 'pre_onet', year: '2568', title: 'ข้อสอบ Pre O-NET ครั้งที่ 2 (เข้มข้นรายตัวชี้วัด)', description: 'ชุดข้อสอบซ่อมเสริมเน้นจุดที่นักเรียนมักพลาดบ่อย' },
-  { id: 'SET-BANK', category: 'blueprint_bank', year: '2569', title: 'คลังข้อสอบรวมตาม Test Blueprint ปี 69', description: 'คลังข้อสอบเสริมทักษะแยกตามมาตรฐานการเรียนรู้' },
+  { id: 'SET-REAL-2568', category: 'real_onet', year: '2568', title: 'ข้อสอบจริง O-NET ปีการศึกษา 2568 (สทศ.)', description: 'โครงสร้างจริง สทศ. ปี 2568: ไทย 30 ข้อ (ปรนัย 29 + อัตนัย 30.1/30.2) • คณิต 20 ข้อ • วิทย์ 35 ข้อ • อังกฤษ 32 ข้อ' },
+  { id: 'SET-REAL-2567', category: 'real_onet', year: '2567', title: 'ข้อสอบจริง O-NET ปีการศึกษา 2567 (สทศ.)', description: 'โครงสร้างจริง สทศ. ปี 2567: ไทย 30 ข้อ (ปรนัย 25 + เลือก 2 คำตอบ 4 + อัตนัย 1) • คณิต 20 ข้อ • วิทย์ 35 ข้อ • อังกฤษ 32 ข้อ' },
+  { id: 'SET-REAL-2566', category: 'real_onet', year: '2566', title: 'ข้อสอบจริง O-NET ปีการศึกษา 2566 (สทศ.)', description: 'ข้อสอบมาตรฐาน สทศ. รอบสอบจริง ประจำปีการศึกษา 2566 (ไทย 30 • คณิต 20 • วิทย์ 35 • อังกฤษ 32)' },
+  { id: 'SET-PRE-1', category: 'pre_onet', year: '2568', title: 'ข้อสอบฝึกทำ ครั้งที่ 1 (เนื้อหา O-NET ปี 66–68)', description: 'ชุดข้อสอบฝึกทำแยกตามมาตรฐานการเรียนรู้ O-NET ปี 2566–2568' },
+  { id: 'SET-PRE-2', category: 'pre_onet', year: '2568', title: 'ข้อสอบฝึกทำ ครั้งที่ 2 (เน้นจุดที่มักพลาด ปี 66–68)', description: 'ชุดข้อสอบซ่อมเสริมเน้นจุดที่นักเรียนมักพลาดบ่อยจากข้อสอบจริง ปี 66–68' },
+  { id: 'SET-BANK', category: 'blueprint_bank', year: '2568', title: 'คลังข้อสอบครูสร้างเอง (เนื้อหา O-NET ปี 66–68)', description: 'คลังข้อสอบเสริมทักษะสำหรับครูเลือกสร้าง อ้างอิงเนื้อหาข้อสอบจริง O-NET ปี 2566–2568 เท่านั้น' },
 ];
 
 const INITIAL_STUDENTS: StudentItem[] = [
@@ -236,8 +258,8 @@ const INITIAL_STUDENTS: StudentItem[] = [
   { id: 'STU-008', studentCode: '66318', name: 'เด็กหญิงชนาภา แก้วมณี', classroom: 'ม.3/2', number: 4 },
 ];
 
-// ข้อสอบตัวอย่างครบ 4 วิชา ครบ 3 รูปแบบ และผูกกับชุดข้อสอบจริง / Pre O-NET
-const INITIAL_QUESTIONS: QuestionItem[] = [
+// ข้อสอบตัวอย่างครบ 4 วิชา ครบทุกรูปแบบ และผูกกับชุดข้อสอบจริง / Pre O-NET
+const BASE_INITIAL_QUESTIONS: QuestionItem[] = [
   // ================= คณิตศาสตร์ (MATH) =================
   {
     id: 'M01', subject: 'math', examSetId: 'SET-REAL-2567', type: 'mc',
@@ -540,6 +562,118 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     correctAnswer: 1,
     explanation: 'หอไอเฟล "ถูกเยี่ยมชม" เป็นประโยค Passive Voice (be + V.3) และมีคำว่า every year (Present Simple) จึงใช้ is visited'
   },
+  // เพิ่มข้อสอบรูปแบบ Drag & Drop และ Dropdown ในชุด Pre O-NET 2569 และข้อสอบจริง 2568 ครบทุกวิชา
+  {
+    id: 'M09', subject: 'math', examSetId: 'SET-PRE-2569', type: 'dnd',
+    standard: 'ค 1.1 ม.3/1 (เลขยกกำลัง)',
+    difficultyTarget: 'ปานกลาง',
+    question: 'จงลากวางจับคู่นิพจน์เลขยกกำลังและจำนวนจริงกับค่าที่เท่ากันให้ถูกต้อง',
+    pairs: [
+      { id: 'mp9_1', left: '2⁻³ × 2⁵', right: '4' },
+      { id: 'mp9_2', left: '(3²)⁰ + 3¹', right: '4 (หรือ 1 + 3)' },
+      { id: 'mp9_3', left: '5⁴ ÷ 5²', right: '25' },
+      { id: 'mp9_4', left: '√144 - √25', right: '7' },
+    ],
+    explanation: '2⁻³ × 2⁵ = 2² = 4, 3⁰ + 3¹ = 1 + 3 = 4, 5⁴ ÷ 5² = 5² = 25 และ √144 - √25 = 12 - 5 = 7'
+  },
+  {
+    id: 'M10', subject: 'math', examSetId: 'SET-PRE-2', type: 'dropdown',
+    standard: 'ค 3.1-3.2 ม.3/1 (แผนภาพกล่องและความน่าจะเป็น)',
+    difficultyTarget: 'ปานกลาง',
+    question: 'เลือกคำตอบเติมลงในช่องว่างเพื่อสรุปสมบัติของแผนภาพกล่องและความน่าจะเป็น',
+    template: 'ในแผนภาพกล่อง ข้อมูลที่อยู่ระหว่าง Q₁ ถึง Q₃ คิดเป็นร้อยละ [blank1] ของข้อมูลทั้งหมด และถ้าโยนเหรียญ 1 เหรียญพร้อมทอดลูกเต๋า 1 ลูก จะเกิดผลลัพธ์ทั้งหมด [blank2] แบบ',
+    blanks: [
+      { id: 'blank1', options: ['25%', '50%', '75%'], correct: '50%' },
+      { id: 'blank2', options: ['8', '12', '36'], correct: '12' },
+    ],
+    explanation: 'ช่วงระหว่าง Q₁ ถึง Q₃ คือช่วง IQR ครอบคลุมข้อมูล 50% ตรงกลาง และจำนวนแซมเปิลสเปซ = 2 × 6 = 12 แบบ'
+  },
+  {
+    id: 'S07', subject: 'sci', examSetId: 'SET-PRE-2569', type: 'dnd',
+    standard: 'ว 2.3 ม.3/8,15 (ไฟฟ้า คลื่น แสง และเลนส์)',
+    difficultyTarget: 'ปานกลาง',
+    question: 'จงลากวางจับคู่ปริมาณทางฟิสิกส์กับสูตรหรือหน่วยวัดมาตรฐานให้ถูกต้อง',
+    pairs: [
+      { id: 'sp7_1', left: 'กฎของโอห์ม (แรงดันไฟฟ้า)', right: 'V = IR (โวลต์)' },
+      { id: 'sp7_2', left: 'กำลังไฟฟ้า', right: 'P = VI (วัตต์)' },
+      { id: 'sp7_3', left: 'อัตราเร็วคลื่น', right: 'v = fλ (เมตร/วินาที)' },
+      { id: 'sp7_4', left: 'ความถี่คลื่น', right: 'เฮิรตซ์ (Hz)' },
+    ],
+    explanation: 'ความสัมพันธ์พื้นฐานทางไฟฟ้าและคลื่นตาม Test Blueprint วิทยาศาสตร์ ม.3'
+  },
+  {
+    id: 'S08', subject: 'sci', examSetId: 'SET-PRE-2', type: 'dropdown',
+    standard: 'ว 2.1 ม.3/1 (สมบัติของวัสดุและปฏิกิริยาเคมี)',
+    difficultyTarget: 'ปานกลาง',
+    question: 'เลือกคำตอบที่ถูกต้องเติมลงในข้อความเกี่ยวกับวัสดุและปฏิกิริยาเคมี',
+    template: 'วัสดุประเภท [blank1] เกิดจากการนำมอนอเมอร์มาเชื่อมต่อกันเป็นสายยาว เช่น พลาสติก ส่วนการบดสารตั้งต้นให้เป็นผงละเอียดจะทำให้ปฏิกิริยาเคมีเกิด [blank2] เพราะพื้นที่ผิวสัมผัสเพิ่มขึ้น',
+    blanks: [
+      { id: 'blank1', options: ['พอลิเมอร์', 'เซรามิก', 'โลหะเจือ'], correct: 'พอลิเมอร์' },
+      { id: 'blank2', options: ['เร็วขึ้น', 'ช้าลง', 'เท่าเดิม'], correct: 'เร็วขึ้น' },
+    ],
+    explanation: 'พอลิเมอร์คือสายโซ่ของมอนอเมอร์ และการเพิ่มพื้นที่ผิวสัมผัสช่วยเพิ่มอัตราการเกิดปฏิกิริยาเคมี'
+  },
+  {
+    id: 'T06', subject: 'thai', examSetId: 'SET-PRE-2569', type: 'dnd',
+    standard: 'ท 4.1 ม.3/1,3,4 (คำยืม สมาสสนธิ ระดับภาษา)',
+    difficultyTarget: 'ปานกลาง',
+    question: 'จงจับคู่คำต่อไปนี้กับที่มาของคำยืมในภาษาไทยให้ถูกต้อง',
+    pairs: [
+      { id: 'tp6_1', left: 'เสวย, บังคม, ทูล', right: 'คำยืมภาษาเขมร' },
+      { id: 'tp6_2', left: 'ก๋วยเตี๋ยว, ซาลาเปา, เต้าหู้', right: 'คำยืมภาษาจีน' },
+      { id: 'tp6_3', left: 'เมตตา, กรุณา, ปัญญา', right: 'คำยืมภาษาบาลี' },
+      { id: 'tp6_4', left: 'คอมพิวเตอร์, เว็บไซต์, อีเมล', right: 'คำยืมภาษาอังกฤษ' },
+    ],
+    explanation: 'คำราชาศัพท์มักมาจากภาษาเขมร คำอาหารการค้ามักมาจากภาษาจีน ส่วนคำวิชาการ/ธรรมะมาจากบาลีสันสกฤต'
+  },
+  {
+    id: 'T07', subject: 'thai', examSetId: 'SET-PRE-2', type: 'dropdown',
+    standard: 'ท 1.1 ม.3/3 (การอ่านจับใจความและแยกข้อเท็จจริง)',
+    difficultyTarget: 'ง่าย',
+    question: 'เลือกคำตอบเติมในช่องว่างเพื่อจำแนกลักษณะของข้อความ',
+    template: 'ประโยค "จังหวัดสงขลามีพื้นที่ติดกับทะเลอ่าวไทย" เป็นข้อความประเภท [blank1] ส่วนประโยค "อาหารทะเลในภาคใต้อร่อยที่สุดในประเทศ" จัดเป็น [blank2]',
+    blanks: [
+      { id: 'blank1', options: ['ข้อเท็จจริง', 'ข้อคิดเห็น', 'คำขวัญ'], correct: 'ข้อเท็จจริง' },
+      { id: 'blank2', options: ['ข้อเท็จจริง', 'ข้อคิดเห็น', 'นิยามศัพท์'], correct: 'ข้อคิดเห็น' },
+    ],
+    explanation: 'สภาพภูมิศาสตร์สามารถพิสูจน์ได้จริงจึงเป็นข้อเท็จจริง ส่วนคำว่า "อร่อยที่สุด" เป็นการประเมินค่าจึงเป็นข้อคิดเห็น'
+  },
+  {
+    id: 'E06', subject: 'eng', examSetId: 'SET-PRE-2569', type: 'dnd',
+    standard: 'ต 1.1 ม.3/4 (Reading Comprehension & Signs)',
+    difficultyTarget: 'ปานกลาง',
+    question: 'Match each English public sign with its correct meaning.',
+    pairs: [
+      { id: 'ep6_1', left: 'OUT OF ORDER', right: 'เครื่องเสีย งดใช้งานชั่วคราว' },
+      { id: 'ep6_2', left: 'NO ENTRY', right: 'ห้ามเข้า' },
+      { id: 'ep6_3', left: 'FRAGILE — HANDLE WITH CARE', right: 'ระวังแตก หยิบจับด้วยความระมัดระวัง' },
+      { id: 'ep6_4', left: 'KEEP OFF THE GRASS', right: 'ห้ามเดินลัดสนามหญ้า' },
+    ],
+    explanation: 'ป้ายประกาศสาธารณะทั้ง 4 ป้ายเป็นคำศัพท์ที่ออกสอบ O-NET ม.3 บ่อยทุกปี'
+  },
+  {
+    id: 'E07', subject: 'eng', examSetId: 'SET-PRE-2', type: 'dropdown',
+    standard: 'ต 1.2 ม.3/1 (Situational Dialogues)',
+    difficultyTarget: 'ปานกลาง',
+    question: 'Choose the most appropriate expressions to complete the dialogue.',
+    template: 'Tourist: "Excuse me, could you tell me how to get to the museum?"\nStudent: "[blank1] Go straight for two blocks and turn left."\nTourist: "Thank you very much."\nStudent: "[blank2]"',
+    blanks: [
+      { id: 'blank1', options: ['Sure, no problem.', 'Never mind.', 'Congratulations!'], correct: 'Sure, no problem.' },
+      { id: 'blank2', options: ['You are welcome.', 'See you yesterday.', 'I am sorry to hear that.'], correct: 'You are welcome.' },
+    ],
+    explanation: 'เมื่อมีผู้ขอความช่วยเหลือตอบรับว่า Sure, no problem. และเมื่อได้รับคำขอบคุณตอบว่า You are welcome.'
+  },
+];
+
+// เติมชุดข้อสอบจริง O-NET ปี 2568 และปี 2567 ให้ครบตามจำนวนข้อและรูปแบบจริง สทศ. (ไทย 30, คณิต 20, วิทย์ 35, อังกฤษ 32)
+const QUESTIONS_WITH_2568: QuestionItem[] = [
+  ...BASE_INITIAL_QUESTIONS,
+  ...buildMissingOnetQuestionsForYear(BASE_INITIAL_QUESTIONS, 'SET-REAL-2568', '2568'),
+];
+
+const INITIAL_QUESTIONS: QuestionItem[] = [
+  ...QUESTIONS_WITH_2568,
+  ...buildMissingOnetQuestionsForYear(QUESTIONS_WITH_2568, 'SET-REAL-2567', '2567'),
 ];
 
 // ข้อมูลประวัติการสอบเริ่มต้น
@@ -1063,7 +1197,9 @@ export function ONETPrepSystem() {
   // Exam Session States
   const [selectedSubject, setSelectedSubject] = useState('math');
   const [examSourceMode, setExamSourceMode] = useState('all'); // 'all' | 'real_only' | 'pre_only' | 'specific_set'
-  const [selectedExamSetId, setSelectedExamSetId] = useState('SET-REAL-2567');
+  const [examFormatMode, setExamFormatMode] = useState<'mixed' | 'mc' | 'dropdown' | 'dnd' | 'onet68_special'>('mixed');
+  const [mixDiverseFromSubject, setMixDiverseFromSubject] = useState(true);
+  const [selectedExamSetId, setSelectedExamSetId] = useState('SET-REAL-2568');
   const [examQuestionCount, setExamQuestionCount] = useState(20);
   const [examQuestions, setExamQuestions] = useState<QuestionItem[]>([]);
   const [currentQIndex, setCurrentQIndex] = useState(0);
@@ -1090,14 +1226,44 @@ export function ONETPrepSystem() {
   });
 
   const [bulkQuestionText, setBulkQuestionText] = useState('');
-  const [bulkQuestionSetId, setBulkQuestionSetId] = useState('SET-REAL-2567');
+  const [bulkQuestionSetId, setBulkQuestionSetId] = useState('SET-REAL-2568');
+  const [bulkUploadedFileInfo, setBulkUploadedFileInfo] = useState<{
+    name: string;
+    rawText: string;
+    parsed: JsonQuestionParseResult | null;
+    error: string | null;
+  } | null>(null);
+  const [bulkRespectFileExamSet, setBulkRespectFileExamSet] = useState(true);
+  const [bulkReplaceTargetSet, setBulkReplaceTargetSet] = useState(false);
 
-  const [qForm, setQForm] = useState({
+  const [qForm, setQForm] = useState<{
+    subject: string;
+    examSetId: string;
+    type: OnetQuestionType | string;
+    standard: string;
+    difficultyTarget: string;
+    itemNumber?: number;
+    maxScore?: number;
+    question: string;
+    options: string[];
+    correctAnswer: number;
+    pairs: QuestionPair[];
+    template: string;
+    blanks: QuestionBlank[];
+    numericAnswer: string;
+    numericTolerance: number;
+    trueFalseItems: TrueFalseSubItem[];
+    orderItems: string[];
+    complexOptions: ComplexMcOption[];
+    essayParts: EssayPartSpec[];
+    explanation: string;
+  }>({
     subject: 'math',
-    examSetId: 'SET-REAL-2567',
+    examSetId: 'SET-REAL-2568',
     type: 'mc',
     standard: 'ค 1.1 ม.3/1 (เลขยกกำลัง)',
     difficultyTarget: 'ปานกลาง',
+    maxScore: 1,
     question: '',
     options: ['', '', '', ''],
     correctAnswer: 0,
@@ -1112,6 +1278,20 @@ export function ONETPrepSystem() {
       { id: 'blank1', options: ['', '', ''], correct: '' },
       { id: 'blank2', options: ['', '', ''], correct: '' },
     ],
+    numericAnswer: '',
+    numericTolerance: 0,
+    trueFalseItems: [
+      { id: 'tf1', statement: '', correct: true },
+      { id: 'tf2', statement: '', correct: false },
+    ],
+    orderItems: ['', '', '', ''],
+    complexOptions: [
+      { id: 'c1', text: '', isCorrect: true },
+      { id: 'c2', text: '', isCorrect: true },
+      { id: 'c3', text: '', isCorrect: false },
+      { id: 'c4', text: '', isCorrect: false },
+    ],
+    essayParts: createDefaultEssayParts(),
     explanation: ''
   });
 
@@ -1167,8 +1347,27 @@ export function ONETPrepSystem() {
     return () => clearInterval(timer);
   }, [role, studentView, timeLeftSec]);
 
-  // กรองคลังข้อสอบตามเงื่อนไขที่นักเรียนเลือก
-  const availablePoolForSetup = useMemo(() => {
+  const activeSelectedSetObj = getExamSetObj(selectedExamSetId);
+  const isSpecificRealSet =
+    examSourceMode === 'specific_set' && activeSelectedSetObj.category === 'real_onet';
+  const isRealExamLockedMode = examSourceMode === 'real_only' || isSpecificRealSet;
+  const lockedRealYear = isSpecificRealSet
+    ? (['2566', '2567', '2568'].includes(String(activeSelectedSetObj.year).trim())
+        ? String(activeSelectedSetObj.year).trim()
+        : '2568')
+    : '2568';
+  const lockedRealSpec = isRealExamLockedMode
+    ? getOnetOfficialSpecForYear(lockedRealYear, selectedSubject)
+    : null;
+
+  useEffect(() => {
+    if (isRealExamLockedMode && lockedRealSpec) {
+      setExamQuestionCount(lockedRealSpec.totalQuestions);
+    }
+  }, [isRealExamLockedMode, lockedRealSpec?.totalQuestions]);
+
+  // กรองคลังข้อสอบตามเงื่อนไขที่นักเรียนเลือก (แหล่งข้อสอบ + รูปแบบข้อสอบ)
+  const basePoolBySource = useMemo(() => {
     return questions.filter(q => {
       if (q.subject !== selectedSubject) return false;
       const setObj = getExamSetObj(q.examSetId);
@@ -1179,14 +1378,154 @@ export function ONETPrepSystem() {
     });
   }, [questions, selectedSubject, examSourceMode, selectedExamSetId, examSets]);
 
+  const subjectInteractiveExtras = useMemo(() => {
+    const existingIds = new Set(basePoolBySource.map(q => q.id));
+    return questions.filter(
+      q =>
+        q.subject === selectedSubject &&
+        (q.type === 'dnd' || q.type === 'dropdown') &&
+        !existingIds.has(q.id)
+    );
+  }, [questions, selectedSubject, basePoolBySource]);
+
+  const effectivePoolForFormat = useMemo(() => {
+    let pool = [...basePoolBySource];
+    if (
+      examFormatMode === 'mixed' &&
+      mixDiverseFromSubject &&
+      pool.length > 0 &&
+      !isRealExamLockedMode &&
+      (!pool.some(q => q.type === 'dnd') || !pool.some(q => q.type === 'dropdown'))
+    ) {
+      pool = [...pool, ...subjectInteractiveExtras];
+    } else if (examFormatMode === 'onet68_special') {
+      const specialTypes = new Set(['numeric', 'true_false', 'ordering', 'complex_mc', 'subjective_essay']);
+      const strictTyped = pool.filter(q => specialTypes.has(q.type));
+      if (strictTyped.length > 0) {
+        pool = strictTyped;
+      } else if (mixDiverseFromSubject && !isRealExamLockedMode) {
+        pool = questions.filter(q => q.subject === selectedSubject && specialTypes.has(q.type));
+      } else {
+        pool = [];
+      }
+    } else if (examFormatMode !== 'mixed') {
+      const strictTyped = pool.filter(q => q.type === examFormatMode);
+      if (strictTyped.length > 0) {
+        pool = strictTyped;
+      } else if (mixDiverseFromSubject && !isRealExamLockedMode) {
+        pool = questions.filter(q => q.subject === selectedSubject && q.type === examFormatMode);
+      } else {
+        pool = [];
+      }
+    }
+    return pool;
+  }, [basePoolBySource, examFormatMode, mixDiverseFromSubject, subjectInteractiveExtras, questions, selectedSubject, isRealExamLockedMode]);
+
+  const availablePoolForSetup = effectivePoolForFormat;
+
+  const formatCountsInPool = useMemo(() => {
+    return {
+      mc: availablePoolForSetup.filter(q => q.type === 'mc').length,
+      dropdown: availablePoolForSetup.filter(q => q.type === 'dropdown').length,
+      dnd: availablePoolForSetup.filter(q => q.type === 'dnd').length,
+      numeric: availablePoolForSetup.filter(q => q.type === 'numeric').length,
+      true_false: availablePoolForSetup.filter(q => q.type === 'true_false').length,
+      ordering: availablePoolForSetup.filter(q => q.type === 'ordering').length,
+      complex_mc: availablePoolForSetup.filter(q => q.type === 'complex_mc').length,
+      subjective_essay: availablePoolForSetup.filter(q => q.type === 'subjective_essay').length,
+    };
+  }, [availablePoolForSetup]);
+
   const startExamSession = () => {
     if (availablePoolForSetup.length === 0) {
-      showToast('ไม่พบข้อสอบในชุดที่เลือก กรุณาเลือกชุดข้อสอบอื่นหรือเลือกจากคลังรวม');
+      showToast('ไม่พบข้อสอบในรูปแบบหรือชุดที่เลือก กรุณาเปลี่ยนตัวกรอง');
       return;
     }
 
-    const targetCount = Math.max(20, examQuestionCount);
+    const targetCount =
+      isRealExamLockedMode && lockedRealSpec
+        ? lockedRealSpec.totalQuestions
+        : Math.max(20, examQuestionCount);
     const builtQuestions: QuestionItem[] = [];
+
+    if (examFormatMode === 'mixed' && isRealExamLockedMode) {
+      // โหมดข้อสอบจริง: ยึดจำนวนข้อและรูปแบบเฉพาะของปีนั้นอย่างครบถ้วน
+      const nonEssayNonMc = availablePoolForSetup.filter(
+        (q) => q.type !== 'mc' && q.type !== 'subjective_essay'
+      );
+      const essayItems = availablePoolForSetup.filter((q) => q.type === 'subjective_essay');
+      const mcItems = availablePoolForSetup.filter((q) => q.type === 'mc');
+
+      const specialSlots = nonEssayNonMc.length + essayItems.length;
+      const mcNeeded = Math.max(0, targetCount - specialSlots);
+      const pickedMc = [...mcItems].sort(() => Math.random() - 0.5).slice(0, mcNeeded);
+
+      const ordered = [
+        ...pickedMc,
+        ...nonEssayNonMc,
+        ...essayItems,
+      ].slice(0, targetCount);
+
+      ordered.forEach((item, idx) => {
+        builtQuestions.push({
+          ...item,
+          instanceId: `${item.id}_${idx}`,
+        });
+      });
+    } else if (examFormatMode === 'mixed') {
+      const mcPool = availablePoolForSetup.filter(q => q.type === 'mc');
+      const specialNonMcTypes: OnetQuestionType[] = [
+        'numeric',
+        'true_false',
+        'ordering',
+        'complex_mc',
+        'subjective_essay',
+        'dropdown',
+        'dnd',
+      ];
+      const activeSpecialBuckets = specialNonMcTypes
+        .map((t) => ({ type: t, pool: availablePoolForSetup.filter((q) => q.type === t) }))
+        .filter((b) => b.pool.length > 0);
+
+      if (activeSpecialBuckets.length > 0 && mcPool.length > 0) {
+        const quotas: Array<{ type: string; pool: QuestionItem[]; count: number }> = [];
+        let remaining = targetCount;
+        const maxPerSpecial = Math.max(1, Math.min(3, Math.floor((targetCount * 0.4) / activeSpecialBuckets.length)));
+
+        for (const bucket of activeSpecialBuckets) {
+          if (remaining <= 0) break;
+          const cnt = Math.min(bucket.pool.length, maxPerSpecial, remaining);
+          quotas.push({ type: bucket.type, pool: bucket.pool, count: cnt });
+          remaining -= cnt;
+        }
+        if (remaining > 0) {
+          quotas.unshift({ type: 'mc', pool: mcPool, count: remaining });
+        }
+
+        const rawList: QuestionItem[] = [];
+        for (const bucket of quotas) {
+          let added = 0;
+          while (added < bucket.count) {
+            const shuffledBucket = [...bucket.pool].sort(() => Math.random() - 0.5);
+            for (const item of shuffledBucket) {
+              if (added < bucket.count) {
+                rawList.push(item);
+                added++;
+              }
+            }
+          }
+        }
+        const essays = rawList.filter((q) => q.type === 'subjective_essay');
+        const others = rawList.filter((q) => q.type !== 'subjective_essay').sort(() => Math.random() - 0.5);
+        [...others, ...essays].forEach((item, idx) => {
+          builtQuestions.push({
+            ...item,
+            instanceId: `${item.id}_${idx}`,
+          });
+        });
+      }
+    }
+
     while (builtQuestions.length < targetCount) {
       const shuffled = [...availablePoolForSetup].sort(() => Math.random() - 0.5);
       for (const item of shuffled) {
@@ -1210,31 +1549,28 @@ export function ONETPrepSystem() {
     setStudentView('exam');
   };
 
-  const evaluateQuestion = (q: QuestionItem, ans: any) => {
-    if (!ans && ans !== 0) return false;
-    if (q.type === 'mc') return ans === q.correctAnswer;
-    if (q.type === 'dnd') return (q.pairs || []).every(p => ans[p.id] === p.right);
-    if (q.type === 'dropdown') return (q.blanks || []).every(b => ans[b.id] === b.correct);
-    return false;
-  };
-
   const handleFinishExam = () => {
     if (!currentStudent) return;
-    let score = 0;
+    let earnedTotal = 0;
+    let maxTotal = 0;
     const details: ExamResultDetail[] = examQuestions.map((q, idx) => {
       const ans = userAnswers[idx];
-      const isCorrect = evaluateQuestion(q, ans);
-      if (isCorrect) score++;
+      const evalRes = evaluateQuestionAnswer(q, ans);
+      earnedTotal += evalRes.earnedPoints;
+      maxTotal += evalRes.maxPoints;
       return {
         questionId: q.id,
         instanceId: q.instanceId,
-        isCorrect,
+        isCorrect: evalRes.isCorrect,
+        earnedPoints: evalRes.earnedPoints,
+        maxPoints: evalRes.maxPoints,
         userAnswer: ans
       };
     });
 
     const timeSpent = Math.max(1, totalExamTimeSec - timeLeftSec);
-    const percentage = Number(((score / examQuestions.length) * 100).toFixed(1));
+    const totalScoreBase = Math.max(1, maxTotal);
+    const percentage = Number(((earnedTotal / totalScoreBase) * 100).toFixed(1));
 
     const newResult: ExamResult = {
       id: `RES-${Date.now()}`,
@@ -1242,8 +1578,8 @@ export function ONETPrepSystem() {
       subject: selectedSubject,
       examSetId: examSourceMode === 'specific_set' ? selectedExamSetId : examSourceMode,
       date: new Date().toISOString(),
-      score,
-      total: examQuestions.length,
+      score: earnedTotal,
+      total: totalScoreBase,
       percentage,
       timeSpentSec: timeSpent,
       details,
@@ -1498,45 +1834,131 @@ export function ONETPrepSystem() {
     document.body.removeChild(link);
   };
 
+  const downloadQuestionTemplateJSON = () => {
+    const samplePool = [
+      questions.find((q) => q.subject === 'thai' && q.type === 'mc'),
+      questions.find((q) => q.subject === 'thai' && q.type === 'subjective_essay'),
+      questions.find((q) => q.subject === 'math' && q.type === 'mc'),
+      questions.find((q) => q.subject === 'math' && q.type === 'numeric'),
+      questions.find((q) => q.subject === 'math' && q.type === 'true_false'),
+      questions.find((q) => q.subject === 'sci' && q.type === 'ordering'),
+      questions.find((q) => q.subject === 'sci' && q.type === 'complex_mc'),
+      questions.find((q) => q.subject === 'eng' && q.type === 'ordering'),
+    ].filter((q): q is QuestionItem => Boolean(q));
+
+    const jsonText = buildOnet2568JsonTemplate(samplePool as OnetQuestionData[]);
+    const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', 'Template_ข้อสอบ_ONET68_ทุกรูปแบบ.json');
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const downloadQuestionsAsJSON = (targetSetId: string) => {
+    const targetQuestions =
+      targetSetId === 'all'
+        ? questions
+        : questions.filter((q) => q.examSetId === targetSetId);
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      totalQuestions: targetQuestions.length,
+      examSets:
+        targetSetId === 'all'
+          ? examSets
+          : examSets.filter((s) => s.id === targetSetId),
+      questions: targetQuestions,
+    };
+    const jsonText = JSON.stringify(payload, null, 2);
+    const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute(
+      'download',
+      `ONET_Questions_${targetSetId}_${new Date().toISOString().slice(0, 10)}.json`
+    );
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showToast(`ส่งออกข้อสอบ ${targetQuestions.length} ข้อ เป็นไฟล์ .JSON เรียบร้อยแล้ว`);
+  };
+
   const handleBulkImportQuestions = (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = bulkQuestionText.trim();
-    if (!trimmed) return;
+    const sourceText = (bulkUploadedFileInfo?.rawText || bulkQuestionText).trim();
+    if (!sourceText) {
+      showToast('กรุณาเลือกไฟล์ .JSON / .CSV หรือวางข้อมูลข้อสอบก่อนยืนยัน');
+      return;
+    }
 
-    // รองรับทั้ง JSON และ CSV
-    if (trimmed.startsWith('[')) {
+    const cleanedStart = sourceText.replace(/^\uFEFF/, '').trim();
+    const looksLikeJson =
+      cleanedStart.startsWith('[') ||
+      cleanedStart.startsWith('{') ||
+      cleanedStart.startsWith('```') ||
+      Boolean(bulkUploadedFileInfo?.name.toLowerCase().endsWith('.json'));
+
+    if (looksLikeJson) {
       try {
-        const parsed = JSON.parse(trimmed) as Array<Partial<QuestionItem>>;
-        const formatted: QuestionItem[] = parsed.map((item, idx) => ({
-          id: `Q-IMP-${Date.now()}-${idx}`,
-          subject: item.subject || 'math',
-          examSetId: bulkQuestionSetId,
-          type: item.type || 'mc',
-          standard: item.standard || 'ค 1.1 ม.3/1',
-          difficultyTarget: item.difficultyTarget || 'ปานกลาง',
-          question: item.question || '',
-          options: item.options || ['ก', 'ข', 'ค', 'ง'],
-          correctAnswer: Number(item.correctAnswer || 0),
-          pairs: item.pairs,
-          template: item.template,
-          blanks: item.blanks,
-          explanation: item.explanation || ''
-        }));
-        const nextQuestions = [...formatted, ...questions];
+        const parsedResult = parseJsonQuestionsImport(sourceText, {
+          defaultExamSetId: bulkQuestionSetId,
+          respectItemExamSetId: bulkRespectFileExamSet,
+          existingExamSets: examSets,
+        });
+
+        if (parsedResult.questions.length === 0) {
+          showToast('ไม่พบรายการข้อสอบในไฟล์ JSON นี้ กรุณาตรวจสอบโครงสร้างไฟล์');
+          return;
+        }
+
+        let nextExamSets = examSets;
+        if (parsedResult.examSets.length > 0) {
+          const existingSetIds = new Set(examSets.map((s) => s.id));
+          const newSets = parsedResult.examSets.filter((s) => !existingSetIds.has(s.id));
+          if (newSets.length > 0) {
+            nextExamSets = [...examSets, ...newSets];
+            setExamSets(nextExamSets);
+          }
+        }
+
+        const importedItems = parsedResult.questions as QuestionItem[];
+        const importedSetIds = new Set(importedItems.map((q) => q.examSetId));
+        const baseQuestions = bulkReplaceTargetSet
+          ? questions.filter((q) => !importedSetIds.has(q.examSetId))
+          : questions;
+        const nextQuestions = [...baseQuestions, ...importedItems];
+
         setQuestions(nextQuestions);
-        void pushSnapshotToSheets({ questions: nextQuestions });
+        void pushSnapshotToSheets({ examSets: nextExamSets, questions: nextQuestions });
         setBulkQuestionText('');
+        setBulkUploadedFileInfo(null);
         setShowBulkQuestionModal(false);
-        showToast(`นำเข้าข้อสอบ JSON สำเร็จ ${formatted.length} ข้อ`);
+
+        const skipNote =
+          parsedResult.skippedCount > 0
+            ? ` (ข้ามรายการที่ไม่มีโจทย์ ${parsedResult.skippedCount} รายการ)`
+            : '';
+        showToast(
+          `นำเข้าข้อสอบ JSON ครบทั้งหมด ${importedItems.length} ข้อแล้ว${skipNote}`
+        );
         return;
-      } catch {
-        showToast('รูปแบบ JSON ไม่ถูกต้อง กรุณาตรวจสอบเครื่องหมายปีกกาและลูกน้ำ');
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'รูปแบบ JSON ไม่ถูกต้อง กรุณาตรวจสอบเครื่องหมายปีกกาและลูกน้ำ';
+        showToast(msg);
         return;
       }
     }
 
     // ประมวลผล CSV
-    const lines = trimmed.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    const lines = sourceText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
     const imported: QuestionItem[] = [];
     lines.forEach((line, idx) => {
       if (idx === 0 && (line.includes('รหัสวิชา') || line.includes('คำถาม'))) return;
@@ -1560,14 +1982,18 @@ export function ONETPrepSystem() {
     });
 
     if (imported.length === 0) {
-      showToast('ไม่สามารถอ่านข้อมูลข้อสอบได้ กรุณาใช้รูปแบบตามไฟล์แม่แบบ CSV');
+      showToast('ไม่สามารถอ่านข้อมูลข้อสอบได้ กรุณาใช้รูปแบบตามไฟล์แม่แบบ CSV หรือ JSON');
       return;
     }
 
-    const nextQuestions = [...imported, ...questions];
+    const baseQuestions = bulkReplaceTargetSet
+      ? questions.filter((q) => q.examSetId !== bulkQuestionSetId)
+      : questions;
+    const nextQuestions = [...baseQuestions, ...imported];
     setQuestions(nextQuestions);
     void pushSnapshotToSheets({ questions: nextQuestions });
     setBulkQuestionText('');
+    setBulkUploadedFileInfo(null);
     setShowBulkQuestionModal(false);
     showToast(`อัปโหลดข้อสอบเข้าฐานข้อมูลสำเร็จ ${imported.length} ข้อ`);
   };
@@ -1575,9 +2001,46 @@ export function ONETPrepSystem() {
   const handleQuestionFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const inputEl = e.target;
     const reader = new FileReader();
     reader.onload = (evt) => {
-      setBulkQuestionText(String(evt.target?.result || ''));
+      const rawText = String(evt.target?.result || '');
+      const isJsonFile =
+        file.name.toLowerCase().endsWith('.json') ||
+        rawText.replace(/^\uFEFF/, '').trim().startsWith('[') ||
+        rawText.replace(/^\uFEFF/, '').trim().startsWith('{');
+
+      if (isJsonFile) {
+        try {
+          const parsed = parseJsonQuestionsImport(rawText, {
+            defaultExamSetId: bulkQuestionSetId,
+            respectItemExamSetId: bulkRespectFileExamSet,
+            existingExamSets: examSets,
+          });
+          setBulkUploadedFileInfo({
+            name: file.name,
+            rawText,
+            parsed,
+            error: null,
+          });
+          // Avoid freezing the textarea when uploading large JSON banks (> 25KB)
+          setBulkQuestionText(rawText.length <= 25000 ? rawText : '');
+        } catch (err) {
+          const errMsg =
+            err instanceof Error ? err.message : 'ไม่สามารถอ่านโครงสร้าง JSON ในไฟล์นี้ได้';
+          setBulkUploadedFileInfo({
+            name: file.name,
+            rawText,
+            parsed: null,
+            error: errMsg,
+          });
+          setBulkQuestionText(rawText.length <= 25000 ? rawText : '');
+        }
+      } else {
+        setBulkUploadedFileInfo(null);
+        setBulkQuestionText(rawText);
+      }
+      inputEl.value = '';
     };
     reader.readAsText(file, 'UTF-8');
   };
@@ -1746,12 +2209,20 @@ export function ONETPrepSystem() {
       type: item.type,
       standard: item.standard,
       difficultyTarget: item.difficultyTarget || 'ปานกลาง',
+      itemNumber: item.itemNumber,
+      maxScore: item.maxScore,
       question: item.question,
       options: item.options,
       correctAnswer: item.correctAnswer,
       pairs: item.pairs,
       template: item.template,
       blanks: item.blanks,
+      numericAnswer: item.numericAnswer,
+      numericTolerance: item.numericTolerance,
+      trueFalseItems: item.trueFalseItems,
+      orderItems: item.orderItems,
+      complexOptions: item.complexOptions,
+      essayParts: item.essayParts,
       explanation: item.explanation,
     }));
     const nextQuestions = [...formatted, ...questions];
@@ -2147,8 +2618,16 @@ export function ONETPrepSystem() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => window.print()}
+                        onClick={() => setShowA4Preview((v) => !v)}
                         className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center gap-1.5"
+                      >
+                        <FileText className="w-4 h-4" />
+                        <span>{showA4Preview ? 'ซ่อนตัวอย่าง A4' : 'ดูตัวอย่างรายงาน A4'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => window.print()}
+                        className="px-3.5 py-2 rounded-xl bg-white text-indigo-800 hover:bg-indigo-50 text-xs font-extrabold flex items-center gap-1.5 shadow-sm"
                       >
                         <Printer className="w-4 h-4" />
                         <span>พิมพ์รายงานภาพรวม (A4 แนวตั้ง)</span>
@@ -2179,6 +2658,21 @@ export function ONETPrepSystem() {
                     </div>
                   </div>
                 </div>
+
+                {/* Dashboard A4 Report Preview when toggled */}
+                {showA4Preview && (
+                  <A4ScoreReportSheet
+                    previewMode
+                    student={currentStudent}
+                    overallAdvice={overallAdvice}
+                    subjectStats={subjectStats}
+                    gamification={myGamification}
+                    globalRank={myGlobalRank}
+                    totalStudents={students.length}
+                    formatDateThai={formatDateThai}
+                    formatTime={formatTime}
+                  />
+                )}
 
                 {/* Overall Personalized Recommendation Card */}
                 <div className="bg-white rounded-2xl border border-emerald-200 p-5 sm:p-6 shadow-sm space-y-3">
@@ -2314,33 +2808,74 @@ export function ONETPrepSystem() {
                   </h3>
                   <p className="text-xs text-slate-500 mb-4">คลิกเพื่อดูเฉลยและวิเคราะห์ผลรายตัวชี้วัด</p>
 
-                  <div className="space-y-2.5 overflow-y-auto max-h-64 pr-1">
+                  <div className="space-y-2.5 overflow-y-auto max-h-72 pr-1">
                     {myResults.length === 0 ? (
                       <div className="text-center py-10 text-sm text-slate-400">ยังไม่มีประวัติการสอบ</div>
                     ) : (
                       [...myResults].reverse().map(res => {
                         const sub = getSubjectObj(res.subject);
+                        const attemptAdvice = buildSingleExamAdvice(res, questions);
                         return (
                           <div
                             key={res.id}
-                            onClick={() => {
-                              setLatestExamResult(res);
-                              setStudentView('result');
-                            }}
-                            className="p-3.5 rounded-xl border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/30 transition-all cursor-pointer flex items-center justify-between"
+                            className="p-3.5 rounded-xl border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/20 transition-all space-y-2"
                           >
-                            <div className="flex items-center gap-3">
-                              <span className="text-2xl">{sub.icon}</span>
-                              <div>
-                                <div className="font-bold text-sm text-slate-900">{sub.name}</div>
-                                <div className="text-xs text-slate-500">{formatDateThai(res.date)}</div>
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-3">
+                                <span className="text-2xl">{sub.icon}</span>
+                                <div>
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="font-bold text-sm text-slate-900">{sub.name}</span>
+                                    <span
+                                      className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                                        attemptAdvice.badgeTone === 'emerald'
+                                          ? 'bg-emerald-100 text-emerald-700'
+                                          : attemptAdvice.badgeTone === 'indigo'
+                                          ? 'bg-indigo-100 text-indigo-700'
+                                          : 'bg-rose-100 text-rose-700'
+                                      }`}
+                                    >
+                                      {attemptAdvice.qualityLevel}
+                                    </span>
+                                  </div>
+                                  <div className="text-xs text-slate-500">{formatDateThai(res.date)} • เวลา {formatTime(res.timeSpentSec)} นาที</div>
+                                </div>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <div className="font-extrabold text-sm text-indigo-700">
+                                  {res.score}/{res.total} ({res.percentage}%)
+                                </div>
                               </div>
                             </div>
-                            <div className="text-right">
-                              <div className="font-extrabold text-sm text-indigo-700">
-                                {res.score}/{res.total} ({res.percentage}%)
-                              </div>
-                              <div className="text-[11px] text-slate-400">เวลา {formatTime(res.timeSpentSec)} นาที</div>
+
+                            <div className="text-[11px] text-slate-600 bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-100 line-clamp-2">
+                              <strong className="text-indigo-700">ข้อเสนอแนะครั้งนี้:</strong> {attemptAdvice.actionSteps[0]}
+                            </div>
+
+                            <div className="flex items-center justify-end gap-2 pt-0.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setLatestExamResult(res);
+                                  setShowA4Preview(false);
+                                  setStudentView('result');
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold"
+                              >
+                                ดูเฉลย & คำแนะนำ
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setLatestExamResult(res);
+                                  setShowA4Preview(true);
+                                  setStudentView('result');
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold flex items-center gap-1"
+                              >
+                                <Printer className="w-3 h-3" />
+                                <span>ใบรายงาน A4</span>
+                              </button>
                             </div>
                           </div>
                         );
@@ -2422,7 +2957,15 @@ export function ONETPrepSystem() {
                       </label>
                       <select
                         value={selectedExamSetId}
-                        onChange={(e) => setSelectedExamSetId(e.target.value)}
+                        onChange={(e) => {
+                          const nextSetId = e.target.value;
+                          setSelectedExamSetId(nextSetId);
+                          const chosenSet = examSets.find((s) => s.id === nextSetId);
+                          const spec = getOnet2568Spec(selectedSubject);
+                          if (spec && isRealOnet2568ExamSet(chosenSet)) {
+                            setExamQuestionCount(spec.totalQuestions);
+                          }
+                        }}
                         className="w-full px-3.5 py-2.5 rounded-xl border border-indigo-300 bg-white text-sm font-bold text-slate-800"
                       >
                         {examSets.map(set => {
@@ -2437,39 +2980,165 @@ export function ONETPrepSystem() {
                     </div>
                   )}
 
-                  <div className="mt-3 flex items-center gap-2 text-xs font-semibold text-slate-600 bg-slate-100 px-3.5 py-2 rounded-xl">
-                    <Database className="w-4 h-4 text-indigo-600" />
-                    <span>
-                      พบข้อสอบในฐานข้อมูลที่ตรงเงื่อนไข: <strong className="text-indigo-700">{availablePoolForSetup.length} ข้อ</strong>
-                      {availablePoolForSetup.length > 0 && availablePoolForSetup.length < 20 && ' (ระบบจะสุ่มทบทวนให้ครบตามจำนวนข้อที่เลือก)'}
-                    </span>
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-600 bg-slate-100 px-3.5 py-2.5 rounded-xl">
+                    <div className="flex items-center gap-2">
+                      <Database className="w-4 h-4 text-indigo-600 shrink-0" />
+                      <span>
+                        พบข้อสอบที่ตรงเงื่อนไข: <strong className="text-indigo-700">{availablePoolForSetup.length} ข้อ</strong>
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700">
+                        Multiple Choice: {formatCountsInPool.mc}
+                      </span>
+                      {formatCountsInPool.numeric > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-white border border-blue-200 text-blue-700">
+                          ระบายตัวเลข: {formatCountsInPool.numeric}
+                        </span>
+                      )}
+                      {formatCountsInPool.true_false > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-white border border-cyan-200 text-cyan-800">
+                          ถูก-ผิด: {formatCountsInPool.true_false}
+                        </span>
+                      )}
+                      {formatCountsInPool.ordering > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-white border border-violet-200 text-violet-700">
+                          เรียงลำดับ: {formatCountsInPool.ordering}
+                        </span>
+                      )}
+                      {formatCountsInPool.complex_mc > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-white border border-emerald-200 text-emerald-700">
+                          เลือกตอบเชิงซ้อน: {formatCountsInPool.complex_mc}
+                        </span>
+                      )}
+                      {formatCountsInPool.subjective_essay > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-white border border-amber-200 text-amber-800">
+                          อัตนัย (30.1+30.2): {formatCountsInPool.subjective_essay}
+                        </span>
+                      )}
+                      <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-amber-700">
+                        Dropdown: {formatCountsInPool.dropdown}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-emerald-700">
+                        Drag &amp; Drop: {formatCountsInPool.dnd}
+                      </span>
+                    </div>
                   </div>
                 </div>
 
-                {/* 2. เลือกจำนวนข้อสอบ */}
+                {/* 2. เลือกรูปแบบข้อสอบที่หลากหลาย */}
                 <div>
                   <label className="block text-sm font-bold text-slate-800 mb-3">
-                    2. เลือกจำนวนข้อสอบที่ต้องการทำ (ขั้นต่ำ 20 ข้อ)
+                    2. เลือกรูปแบบข้อสอบ (Multiple Choice / Dropdown / Drag &amp; Drop / รูปแบบ O-NET 68)
                   </label>
-                  <div className="grid grid-cols-3 gap-3">
-                    {[20, 25, 30].map(num => (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {[
+                      {
+                        id: 'mixed' as const,
+                        title: 'ผสมผสานทุกรูปแบบ (แนะนำ)',
+                        desc: 'สุ่มรวม Multiple Choice + Dropdown + Drag & Drop และรูปแบบเฉพาะ O-NET 68',
+                      },
+                      {
+                        id: 'mc' as const,
+                        title: 'ปรนัย 4 ตัวเลือก (Multiple Choice)',
+                        desc: 'เน้นฝึกข้อสอบปรนัย 4 ตัวเลือกมาตรฐาน สทศ.',
+                      },
+                      {
+                        id: 'dropdown' as const,
+                        title: 'เลือกเติมคำในช่องว่าง (Dropdown)',
+                        desc: 'ฝึกวิเคราะห์บริบทและเลือกคำตอบเติมในประโยค/สมการ',
+                      },
+                      {
+                        id: 'dnd' as const,
+                        title: 'ลากวางจับคู่สัมพันธ์ (Drag & Drop)',
+                        desc: 'ฝึกลากวางจับคู่สูตร คำศัพท์ และหลักการให้สัมพันธ์กัน',
+                      },
+                      {
+                        id: 'onet68_special' as const,
+                        title: 'เฉพาะรูปแบบเฉพาะ O-NET 68',
+                        desc: 'ระบายตัวเลข • ถูก-ผิด • เรียงลำดับ • เชิงซ้อน • อัตนัย 30.1/30.2',
+                      },
+                    ].map((fmt) => (
                       <button
-                        key={num}
+                        key={fmt.id}
                         type="button"
-                        onClick={() => setExamQuestionCount(num)}
-                        className={`py-4 rounded-2xl border-2 font-extrabold text-base transition-all ${
-                          examQuestionCount === num
-                            ? 'border-indigo-600 bg-indigo-50 text-indigo-700 shadow-sm'
-                            : 'border-slate-200 text-slate-600 hover:border-slate-300'
+                        onClick={() => setExamFormatMode(fmt.id)}
+                        className={`p-3.5 rounded-2xl border-2 text-left transition-all ${
+                          examFormatMode === fmt.id
+                            ? 'border-indigo-600 bg-indigo-50/70 shadow-sm'
+                            : 'border-slate-200 hover:border-slate-300'
                         }`}
                       >
-                        {num} ข้อ
-                        <span className="block text-xs font-normal text-slate-500 mt-0.5">
-                          เวลา {Math.round(num * 1.5)} นาที
-                        </span>
+                        <div className="font-extrabold text-sm text-slate-900">{fmt.title}</div>
+                        <div className="text-xs text-slate-500 mt-0.5">{fmt.desc}</div>
                       </button>
                     ))}
                   </div>
+
+                  <label className="mt-3 flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={mixDiverseFromSubject}
+                      onChange={(e) => setMixDiverseFromSubject(e.target.checked)}
+                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span>
+                      หากชุดที่เลือกยังไม่มีข้อสอบ Dropdown หรือ Drag &amp; Drop ให้ดึงจากคลังวิชาเดียวกันมาผสมให้ครบทุกรูปแบบอัตโนมัติ
+                    </span>
+                  </label>
+                </div>
+
+                {/* 3. เลือกจำนวนข้อสอบ */}
+                <div>
+                  <label className="block text-sm font-bold text-slate-800 mb-3">
+                    {isRealExamLockedMode && lockedRealSpec
+                      ? `3. จำนวนข้อสอบ (ล็อกตามข้อสอบจริง O-NET ปี ${lockedRealYear} เท่านั้น)`
+                      : '3. เลือกจำนวนข้อสอบที่ต้องการทำ'}
+                  </label>
+                  {isRealExamLockedMode && lockedRealSpec ? (
+                    <div className="p-4 rounded-2xl border-2 border-indigo-600 bg-indigo-50/70 flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="text-base font-extrabold text-indigo-900">
+                          {lockedRealSpec.totalQuestions} ข้อ (เวลา {Math.round(lockedRealSpec.totalQuestions * 1.5)} นาที)
+                        </div>
+                        <div className="text-xs font-semibold text-indigo-700 mt-0.5">
+                          ยึดตามจำนวนข้อและรูปแบบจริงของข้อสอบ O-NET ปี {lockedRealYear}: {lockedRealSpec.summaryText}
+                        </div>
+                      </div>
+                      <span className="px-3 py-1 rounded-xl bg-indigo-600 text-white text-xs font-extrabold shrink-0">
+                        โหมดข้อสอบจริง (ล็อกจำนวนข้อ)
+                      </span>
+                    </div>
+                  ) : (() => {
+                    const spec68 = getOnet2568Spec(selectedSubject);
+                    const countChoices = Array.from(
+                      new Set([20, 25, 30, ...(spec68 ? [spec68.totalQuestions] : [])])
+                    ).sort((a, b) => a - b);
+                    return (
+                      <div className={`grid gap-3 ${countChoices.length >= 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
+                        {countChoices.map((num) => {
+                          const isSpec68 = spec68?.totalQuestions === num;
+                          return (
+                            <button
+                              key={num}
+                              type="button"
+                              onClick={() => setExamQuestionCount(num)}
+                              className={`py-4 px-2 rounded-2xl border-2 font-extrabold text-base transition-all ${
+                                examQuestionCount === num
+                                  ? 'border-indigo-600 bg-indigo-50 text-indigo-700 shadow-sm'
+                                  : 'border-slate-200 text-slate-600 hover:border-slate-300'
+                              }`}
+                            >
+                              {num} ข้อ
+                              <span className="block text-[11px] font-semibold text-indigo-600 mt-0.5">
+                                {isSpec68 ? 'ตรงจำนวนข้อจริง' : `เวลา ${Math.round(num * 1.5)} นาที`}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <button
@@ -2526,10 +3195,8 @@ export function ONETPrepSystem() {
                           <span className={`text-xs font-bold px-2.5 py-1 rounded-lg border ${catMeta.badgeClass}`}>
                             {setObj.title}
                           </span>
-                          <span className="bg-slate-100 text-slate-600 text-xs font-semibold px-2.5 py-1 rounded-lg">
-                            {currentQ.type === 'mc' && 'ปรนัย 4 ตัวเลือก'}
-                            {currentQ.type === 'dnd' && 'ลากวางจับคู่'}
-                            {currentQ.type === 'dropdown' && 'เลือกเติมคำ'}
+                          <span className="bg-slate-100 text-slate-700 text-xs font-semibold px-2.5 py-1 rounded-lg">
+                            {getQuestionTypeLabel(currentQ.type, true)}
                           </span>
                         </div>
 
@@ -2595,6 +3262,45 @@ export function ONETPrepSystem() {
                         />
                       )}
 
+                      {currentQ.type === 'numeric' && (
+                        <NumericQuestionView
+                          value={typeof currentAns === 'string' ? currentAns : ''}
+                          onChange={(val) => setUserAnswers(prev => ({ ...prev, [currentQIndex]: val }))}
+                        />
+                      )}
+
+                      {currentQ.type === 'true_false' && (
+                        <TrueFalseQuestionView
+                          question={currentQ}
+                          userAnswer={typeof currentAns === 'object' && currentAns !== null ? currentAns : {}}
+                          onChange={(val) => setUserAnswers(prev => ({ ...prev, [currentQIndex]: val }))}
+                        />
+                      )}
+
+                      {currentQ.type === 'ordering' && (
+                        <OrderingQuestionView
+                          question={currentQ}
+                          userAnswer={Array.isArray(currentAns) ? currentAns : undefined}
+                          onChange={(val) => setUserAnswers(prev => ({ ...prev, [currentQIndex]: val }))}
+                        />
+                      )}
+
+                      {currentQ.type === 'complex_mc' && (
+                        <ComplexMcQuestionView
+                          question={currentQ}
+                          userAnswer={Array.isArray(currentAns) ? currentAns : []}
+                          onChange={(val) => setUserAnswers(prev => ({ ...prev, [currentQIndex]: val }))}
+                        />
+                      )}
+
+                      {currentQ.type === 'subjective_essay' && (
+                        <SubjectiveEssayQuestionView
+                          question={currentQ}
+                          userAnswer={typeof currentAns === 'object' && currentAns !== null ? currentAns : {}}
+                          onChange={(val) => setUserAnswers(prev => ({ ...prev, [currentQIndex]: val }))}
+                        />
+                      )}
+
                       <div className="pt-6 border-t border-slate-100 flex items-center justify-between">
                         <button
                           type="button"
@@ -2636,15 +3342,15 @@ export function ONETPrepSystem() {
                   <div className="flex items-center justify-between">
                     <h3 className="font-extrabold text-slate-900 text-sm">แผนผังข้อสอบ (Navigator)</h3>
                     <span className="text-xs font-semibold text-slate-500">
-                      ทำแล้ว {Object.keys(userAnswers).length}/{examQuestions.length}
+                      ทำแล้ว {examQuestions.filter((q, idx) => hasStudentAnsweredQuestion(q, userAnswers[idx])).length}/{examQuestions.length}
                     </span>
                   </div>
 
                   <div className="grid grid-cols-5 gap-2 max-h-72 overflow-y-auto p-1">
-                    {examQuestions.map((_, idx) => {
+                    {examQuestions.map((qItem, idx) => {
                       const isCurrent = idx === currentQIndex;
                       const ans = userAnswers[idx];
-                      const hasAnswer = ans !== undefined && (typeof ans === 'number' || Object.keys(ans).length > 0);
+                      const hasAnswer = hasStudentAnsweredQuestion(qItem, ans);
                       const isFlag = !!flaggedQuestions[idx];
 
                       return (
@@ -2826,6 +3532,45 @@ export function ONETPrepSystem() {
                         </span>
                       </div>
                       <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">{singleAdvice.headline}</p>
+
+                      {singleAdvice.formatBreakdown.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {singleAdvice.formatBreakdown.map((fmt) => (
+                            <div
+                              key={fmt.type}
+                              className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs flex justify-between gap-2"
+                            >
+                              <span className="font-bold text-slate-600">{fmt.label}</span>
+                              <span className="font-extrabold text-indigo-700 shrink-0">
+                                {fmt.correct}/{fmt.total} ข้อ ({fmt.accuracy}%)
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {singleAdvice.allStandards.length > 0 && (
+                        <div className="space-y-1.5 pt-1">
+                          <div className="text-[11px] font-extrabold text-slate-500 uppercase">
+                            จุดแข็ง / จุดที่ควรทบทวนตามตัวชี้วัด (ครั้งนี้):
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {singleAdvice.allStandards.map((st, sIdx) => (
+                              <span
+                                key={sIdx}
+                                className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border ${
+                                  st.accuracy >= 70
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : 'bg-rose-50 text-rose-700 border-rose-200'
+                                }`}
+                              >
+                                {st.standard.split('(')[0].trim()} • {st.accuracy}%
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
                       <ul className="space-y-1.5 text-xs text-slate-700">
                         {singleAdvice.actionSteps.map((step, i) => (
                           <li key={i} className="flex items-start gap-2 bg-indigo-50/60 p-2.5 rounded-xl">
@@ -2881,7 +3626,15 @@ export function ONETPrepSystem() {
                             <span className={`px-2.5 py-1 rounded-lg text-xs font-extrabold text-white ${
                               detail.isCorrect ? 'bg-emerald-600' : 'bg-rose-600'
                             }`}>
-                              ข้อที่ {idx + 1} • {detail.isCorrect ? 'ถูกต้อง' : 'ตอบผิด'}
+                              ข้อที่ {idx + 1} •{' '}
+                              {q.type === 'subjective_essay'
+                                ? `ได้ ${detail.earnedPoints ?? 0}/${detail.maxPoints ?? 30} คะแนน`
+                                : detail.isCorrect
+                                ? 'ถูกต้อง'
+                                : 'ตอบผิด'}
+                            </span>
+                            <span className="text-xs font-bold bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-lg text-slate-700">
+                              {getQuestionTypeLabel(q.type, true)}
                             </span>
                             <span className="text-xs font-bold bg-white border border-slate-200 px-2.5 py-1 rounded-lg text-slate-700">
                               แหล่งข้อสอบ: {setObj.title}
@@ -2909,21 +3662,52 @@ export function ONETPrepSystem() {
                               </>
                             )}
                             {q.type === 'dnd' && (
-                              <div className="space-y-1">
-                                <div className="font-bold text-emerald-700">การจับคู่ที่ถูกต้อง:</div>
-                                {(q.pairs || []).map(p => (
-                                  <div key={p.id} className="text-slate-700">• {p.left} ➔ <strong>{p.right}</strong></div>
-                                ))}
+                              <div className="space-y-1.5">
+                                <div className="font-bold text-slate-700">เปรียบเทียบคำตอบของคุณกับเฉลย (Drag &amp; Drop):</div>
+                                {(q.pairs || []).map(p => {
+                                  const studentMap = typeof detail.userAnswer === 'object' && detail.userAnswer !== null ? detail.userAnswer : {};
+                                  const studentChoice = studentMap[p.id] || 'ไม่ได้จับคู่';
+                                  const pairOk = studentChoice === p.right;
+                                  return (
+                                    <div key={p.id} className="text-slate-700 flex flex-wrap items-center gap-1.5">
+                                      <span>• {p.left} ➔</span>
+                                      <span className={`font-bold ${pairOk ? 'text-emerald-700' : 'text-rose-600'}`}>
+                                        คุณตอบ: {studentChoice}
+                                      </span>
+                                      {!pairOk && (
+                                        <span className="font-bold text-emerald-700">(เฉลย: {p.right})</span>
+                                      )}
+                                    </div>
+                                  );
+                                })}
                               </div>
                             )}
                             {q.type === 'dropdown' && (
-                              <div className="space-y-1">
-                                <div className="font-bold text-emerald-700">คำตอบในช่องว่างที่ถูกต้อง:</div>
-                                {(q.blanks || []).map((b, bIdx) => (
-                                  <div key={b.id} className="text-slate-700">• ช่องที่ {bIdx + 1}: <strong>{b.correct}</strong></div>
-                                ))}
+                              <div className="space-y-1.5">
+                                <div className="font-bold text-slate-700">เปรียบเทียบคำตอบของคุณกับเฉลย (Dropdown):</div>
+                                {(q.blanks || []).map((b, bIdx) => {
+                                  const studentMap = typeof detail.userAnswer === 'object' && detail.userAnswer !== null ? detail.userAnswer : {};
+                                  const studentChoice = studentMap[b.id] || 'ไม่ได้เลือก';
+                                  const blankOk = studentChoice === b.correct;
+                                  return (
+                                    <div key={b.id} className="text-slate-700 flex flex-wrap items-center gap-1.5">
+                                      <span>• ช่องที่ {bIdx + 1}:</span>
+                                      <span className={`font-bold ${blankOk ? 'text-emerald-700' : 'text-rose-600'}`}>
+                                        คุณเลือก: {studentChoice}
+                                      </span>
+                                      {!blankOk && (
+                                        <span className="font-bold text-emerald-700">(เฉลย: {b.correct})</span>
+                                      )}
+                                    </div>
+                                  );
+                                })}
                               </div>
                             )}
+                            <OnetQuestionReviewDiff
+                              question={q}
+                              userAnswer={detail.userAnswer}
+                              isCorrect={detail.isCorrect}
+                            />
                           </div>
 
                           <div className="text-xs sm:text-sm text-slate-700 bg-indigo-50/70 p-3.5 rounded-xl border border-indigo-100">
@@ -3044,15 +3828,27 @@ export function ONETPrepSystem() {
     showToast(`สร้างชุดข้อสอบ "${created.title}" เรียบร้อยแล้ว`);
   };
 
-  const openCreateQuestionModal = () => {
+  const openCreateQuestionPreset = (
+    presetSetId: string,
+    presetSubject: string,
+    presetType: OnetQuestionType
+  ) => {
     setEditingQuestion(null);
+    const defaultStd =
+      BLUEPRINT_STANDARDS_MATRIX.find((b) => b.subject === presetSubject)?.standard ||
+      'ค 1.1 ม.3/1 (เลขยกกำลัง)';
     setQForm({
-      subject: 'math',
-      examSetId: examSets[0]?.id || 'SET-REAL-2567',
-      type: 'mc',
-      standard: 'ค 1.1 ม.3/1 (เลขยกกำลัง)',
+      subject: presetSubject,
+      examSetId: presetSetId,
+      type: presetType,
+      standard: defaultStd,
       difficultyTarget: 'ปานกลาง',
-      question: '',
+      maxScore: presetType === 'subjective_essay' ? 30 : 1,
+      itemNumber: presetType === 'subjective_essay' ? 30 : undefined,
+      question:
+        presetType === 'subjective_essay'
+          ? 'ข้อ 30 (อัตนัย รวม 30 คะแนน) อ่านบทความที่กำหนดให้ แล้วตอบคำถาม 2 ข้อย่อย (30.1 เขียนย่อความ 10 คะแนน และ 30.2 แสดงความคิดเห็น 20 คะแนน)'
+          : '',
       options: ['', '', '', ''],
       correctAnswer: 0,
       pairs: [
@@ -3066,19 +3862,45 @@ export function ONETPrepSystem() {
         { id: 'blank1', options: ['', '', ''], correct: '' },
         { id: 'blank2', options: ['', '', ''], correct: '' },
       ],
+      numericAnswer: '',
+      numericTolerance: 0,
+      trueFalseItems: [
+        { id: 'tf1', statement: '', correct: true },
+        { id: 'tf2', statement: '', correct: false },
+      ],
+      orderItems: ['', '', '', ''],
+      complexOptions: [
+        { id: 'c1', text: '', isCorrect: true },
+        { id: 'c2', text: '', isCorrect: true },
+        { id: 'c3', text: '', isCorrect: false },
+        { id: 'c4', text: '', isCorrect: false },
+      ],
+      essayParts: createDefaultEssayParts(),
       explanation: ''
     });
     setShowQuestionModal(true);
+  };
+
+  const openCreateQuestionModal = () => {
+    const defaultSetId =
+      adminSetFilter !== 'all'
+        ? adminSetFilter
+        : examSets.find((s) => isRealOnet2568ExamSet(s))?.id || examSets[0]?.id || 'SET-REAL-2568';
+    const defaultSub =
+      adminSubjectFilter !== 'all' ? adminSubjectFilter : 'math';
+    openCreateQuestionPreset(defaultSetId, defaultSub, 'mc');
   };
 
   const openEditQuestionModal = (q: QuestionItem) => {
     setEditingQuestion(q);
     setQForm({
       subject: q.subject,
-      examSetId: q.examSetId || 'SET-REAL-2567',
+      examSetId: q.examSetId || 'SET-REAL-2568',
       type: q.type,
       standard: q.standard,
       difficultyTarget: q.difficultyTarget || 'ปานกลาง',
+      itemNumber: q.itemNumber,
+      maxScore: q.maxScore ?? (q.type === 'subjective_essay' ? 30 : 1),
       question: q.question,
       options: q.options ? [...q.options] : ['', '', '', ''],
       correctAnswer: q.correctAnswer ?? 0,
@@ -3093,9 +3915,53 @@ export function ONETPrepSystem() {
         { id: 'blank1', options: ['', '', ''], correct: '' },
         { id: 'blank2', options: ['', '', ''], correct: '' },
       ],
+      numericAnswer: q.numericAnswer || '',
+      numericTolerance: q.numericTolerance ?? 0,
+      trueFalseItems: q.trueFalseItems
+        ? q.trueFalseItems.map((tf) => ({ ...tf }))
+        : [
+            { id: 'tf1', statement: '', correct: true },
+            { id: 'tf2', statement: '', correct: false },
+          ],
+      orderItems: q.orderItems ? [...q.orderItems] : ['', '', '', ''],
+      complexOptions: q.complexOptions
+        ? q.complexOptions.map((c) => ({ ...c }))
+        : [
+            { id: 'c1', text: '', isCorrect: true },
+            { id: 'c2', text: '', isCorrect: true },
+            { id: 'c3', text: '', isCorrect: false },
+            { id: 'c4', text: '', isCorrect: false },
+          ],
+      essayParts: q.essayParts
+        ? q.essayParts.map((ep) => ({ ...ep, rubricKeywords: [...(ep.rubricKeywords || [])] }))
+        : createDefaultEssayParts(),
       explanation: q.explanation || ''
     });
     setShowQuestionModal(true);
+  };
+
+  const handleFillOnet2568Quota = (
+    targetSetId: string,
+    targetSubjects: Array<'thai' | 'math' | 'sci' | 'eng'>
+  ) => {
+    const targetSet = getExamSetObj(targetSetId);
+    const targetYear = ['2566', '2567', '2568'].includes(String(targetSet.year).trim())
+      ? String(targetSet.year).trim()
+      : '2568';
+    const added = buildMissingOnetQuestionsForYear(
+      questions,
+      targetSetId,
+      targetYear,
+      targetSubjects
+    );
+    if (added.length === 0) {
+      showToast(`ชุดข้อสอบปี ${targetYear} มีจำนวนและรูปแบบครบตามเอกสารจริง สทศ. แล้ว`);
+      return;
+    }
+    const nextQuestions = [...questions, ...added];
+    setQuestions(nextQuestions);
+    void pushSnapshotToSheets({ questions: nextQuestions });
+    showToast(`เติมข้อสอบจริง O-NET ปี ${targetYear} เพิ่มอีก ${added.length} ข้อเรียบร้อยแล้ว`);
   };
 
   const handleSaveQuestion = (e: React.FormEvent) => {
@@ -3107,6 +3973,11 @@ export function ONETPrepSystem() {
       type: qForm.type,
       standard: qForm.standard,
       difficultyTarget: qForm.difficultyTarget,
+      itemNumber: qForm.itemNumber,
+      maxScore:
+        qForm.type === 'subjective_essay'
+          ? qForm.essayParts.reduce((a, p) => a + (Number(p.maxScore) || 0), 0) || 30
+          : 1,
       question: qForm.question,
       explanation: qForm.explanation
     };
@@ -3121,6 +3992,20 @@ export function ONETPrepSystem() {
       baseObj.blanks = qForm.blanks.map(b => ({
         ...b,
         correct: b.correct || b.options[0]
+      }));
+    } else if (qForm.type === 'numeric') {
+      baseObj.numericAnswer = qForm.numericAnswer.trim();
+      baseObj.numericTolerance = Number(qForm.numericTolerance) || 0;
+    } else if (qForm.type === 'true_false') {
+      baseObj.trueFalseItems = qForm.trueFalseItems.filter((tf) => tf.statement.trim());
+    } else if (qForm.type === 'ordering') {
+      baseObj.orderItems = qForm.orderItems.map((s) => s.trim()).filter(Boolean);
+    } else if (qForm.type === 'complex_mc') {
+      baseObj.complexOptions = qForm.complexOptions.filter((c) => c.text.trim());
+    } else if (qForm.type === 'subjective_essay') {
+      baseObj.essayParts = qForm.essayParts.map((ep) => ({
+        ...ep,
+        maxScore: Number(ep.maxScore) || 10,
       }));
     }
 
@@ -3278,7 +4163,7 @@ export function ONETPrepSystem() {
               className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white"
             >
               <Sparkles className="w-4 h-4" />
-              <span className="hidden sm:inline">ค้นหา & สร้างข้อสอบปี 69</span>
+              <span className="hidden sm:inline">ค้นหา &amp; สร้างข้อสอบ (66–68)</span>
             </button>
             <button
               onClick={exportCSVReport}
@@ -3310,9 +4195,9 @@ export function ONETPrepSystem() {
             {[
               { id: 'overview', label: 'ภาพรวมคะแนน', icon: LayoutDashboard },
               { id: 'leaderboard', label: 'Leaderboard (3/1 vs 3/2)', icon: Trophy },
-              { id: 'ai_studio', label: 'ค้นหา & สร้างข้อสอบ (ปี 66–69 / Blueprint 69)', icon: Sparkles },
-              { id: 'questions', label: 'ฐานข้อมูลข้อสอบ (O-NET / Pre)', icon: Database },
-              { id: 'blueprint_analysis', label: 'วิเคราะห์ตาม O-NET Test Blueprint', icon: Target },
+              { id: 'ai_studio', label: 'ค้นหา & สร้างข้อสอบจริง (ปี 66–68)', icon: Sparkles },
+              { id: 'questions', label: 'ฐานข้อมูลข้อสอบ (O-NET 66–68)', icon: Database },
+              { id: 'blueprint_analysis', label: 'วิเคราะห์ตัวชี้วัด O-NET (66–68)', icon: Target },
               { id: 'students', label: 'จัดการรายชื่อนักเรียน', icon: Users },
               { id: 'recommendations', label: 'ข้อเสนอแนะสำหรับครู', icon: Lightbulb },
               { id: 'sheets_sync', label: gasUrl ? 'Google Sheets (เชื่อมต่อแล้ว)' : 'เชื่อม Google Sheets / Backup', icon: Cloud },
@@ -3447,7 +4332,7 @@ export function ONETPrepSystem() {
                     className="px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold flex items-center gap-1.5"
                   >
                     <Sparkles className="w-4 h-4" />
-                    <span>ค้นหา / สร้างข้อสอบ (66–69)</span>
+                    <span>ค้นหา / สร้างข้อสอบจริง (66–68)</span>
                   </button>
                   <button
                     onClick={() => setShowPdfModal(true)}
@@ -3519,6 +4404,19 @@ export function ONETPrepSystem() {
               </div>
             </div>
 
+            {/* O-NET 2568 Official Blueprint Quota Card */}
+            <Onet2568BlueprintQuotaCard
+              examSets={examSets}
+              questions={questions}
+              selectedSetFilter={adminSetFilter}
+              onSelectTargetSet={(setId) => setAdminSetFilter(setId)}
+              onQuickAddFormat={(setId, sub, qType) => openCreateQuestionPreset(setId, sub, qType)}
+              onFillSubjectQuota={(setId, sub) => handleFillOnet2568Quota(setId, [sub])}
+              onFillAllSubjectsQuota={(setId) =>
+                handleFillOnet2568Quota(setId, ['thai', 'math', 'sci', 'eng'])
+              }
+            />
+
             {/* Questions List */}
             <div className="space-y-3">
               {filteredAdminQuestions.length === 0 ? (
@@ -3544,11 +4442,11 @@ export function ONETPrepSystem() {
                           <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">
                             Blueprint: {q.standard}
                           </span>
-                          <span className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600">
-                            {q.type === 'mc' ? 'ปรนัย 4 ตัวเลือก' : q.type === 'dnd' ? 'ลากวางจับคู่' : 'เติมคำ Dropdown'}
+                          <span className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700">
+                            {getQuestionTypeLabel(q.type, true)}
                           </span>
                         </div>
-                        <p className="font-bold text-slate-900 text-sm sm:text-base">{idx + 1}. {q.question}</p>
+                        <p className="font-bold text-slate-900 text-sm sm:text-base whitespace-pre-line">{idx + 1}. {q.question}</p>
                         <p className="text-xs text-slate-500">เฉลย/คำอธิบาย: {q.explanation}</p>
                       </div>
 
@@ -4108,59 +5006,211 @@ export function ONETPrepSystem() {
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
           <form onSubmit={handleBulkImportQuestions} className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-4 my-8">
             <div className="flex items-center justify-between border-b pb-3">
-              <h3 className="font-extrabold text-lg text-slate-900">อัปโหลดข้อสอบจำนวนมากเข้าฐานข้อมูล (CSV / JSON)</h3>
-              <button type="button" onClick={() => setShowBulkQuestionModal(false)} className="text-slate-400 hover:text-slate-600">
+              <h3 className="font-extrabold text-lg text-slate-900">อัปโหลดข้อสอบจำนวนมากเข้าฐานข้อมูล (JSON / CSV)</h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowBulkQuestionModal(false);
+                  setBulkUploadedFileInfo(null);
+                }}
+                className="text-slate-400 hover:text-slate-600"
+              >
                 <XCircle className="w-6 h-6" />
               </button>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">นำเข้าเข้าสู่ชุดข้อสอบใด *</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">ชุดข้อสอบเริ่มต้น (หากในไฟล์ไม่ได้ระบุ) *</label>
                 <select
                   value={bulkQuestionSetId}
-                  onChange={e => setBulkQuestionSetId(e.target.value)}
+                  onChange={e => {
+                    const nextSet = e.target.value;
+                    setBulkQuestionSetId(nextSet);
+                    if (bulkUploadedFileInfo?.rawText) {
+                      try {
+                        const reparsed = parseJsonQuestionsImport(bulkUploadedFileInfo.rawText, {
+                          defaultExamSetId: nextSet,
+                          respectItemExamSetId: bulkRespectFileExamSet,
+                          existingExamSets: examSets,
+                        });
+                        setBulkUploadedFileInfo({
+                          ...bulkUploadedFileInfo,
+                          parsed: reparsed,
+                          error: null,
+                        });
+                      } catch {
+                        // keep existing error state
+                      }
+                    }
+                  }}
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white font-semibold"
                 >
                   {examSets.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
                 </select>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                <label className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs">
+                  <Upload className="w-4 h-4" />
+                  <span>เลือกไฟล์ .JSON / .CSV</span>
+                  <input type="file" accept=".json,application/json,.csv,.txt" onChange={handleQuestionFileUpload} className="hidden" />
+                </label>
                 <button
                   type="button"
-                  onClick={downloadQuestionTemplateCSV}
+                  onClick={downloadQuestionTemplateJSON}
+                  className="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold flex items-center gap-1.5"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>แม่แบบ JSON</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => downloadQuestionsAsJSON(bulkQuestionSetId)}
                   className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5"
                 >
                   <Download className="w-4 h-4" />
-                  <span>โหลดไฟล์แม่แบบ CSV</span>
+                  <span>ส่งออกชุดนี้ .JSON</span>
                 </button>
-                <label className="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer border border-indigo-200">
-                  <Upload className="w-4 h-4" />
-                  <span>เลือกไฟล์ .CSV/.JSON</span>
-                  <input type="file" accept=".csv,.json,.txt" onChange={handleQuestionFileUpload} className="hidden" />
-                </label>
+                <button
+                  type="button"
+                  onClick={downloadQuestionTemplateCSV}
+                  className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>แม่แบบ CSV</span>
+                </button>
               </div>
             </div>
 
-            <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs text-slate-600">
-              <strong>รูปแบบ CSV:</strong> รหัสวิชา(math/sci/thai/eng), มาตรฐานตัวชี้วัด, คำถาม, ตัวเลือก1, ตัวเลือก2, ตัวเลือก3, ตัวเลือก4, ข้อที่ถูก(1-4), คำอธิบายเฉลย
+            {bulkUploadedFileInfo && (
+              <div
+                className={`p-3.5 rounded-2xl border text-xs space-y-1.5 ${
+                  bulkUploadedFileInfo.error
+                    ? 'bg-rose-50 border-rose-200 text-rose-800'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-extrabold">
+                    ไฟล์ที่เลือก: {bulkUploadedFileInfo.name}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBulkUploadedFileInfo(null);
+                      setBulkQuestionText('');
+                    }}
+                    className="text-[11px] font-bold underline hover:opacity-80"
+                  >
+                    ล้างไฟล์
+                  </button>
+                </div>
+                {bulkUploadedFileInfo.error ? (
+                  <div>{bulkUploadedFileInfo.error}</div>
+                ) : bulkUploadedFileInfo.parsed ? (
+                  <div className="space-y-1">
+                    <div className="font-bold">
+                      ตรวจพบข้อสอบพร้อมนำเข้าครบทั้งหมด{' '}
+                      <span className="text-base font-extrabold text-emerald-700">
+                        {bulkUploadedFileInfo.parsed.questions.length}
+                      </span>{' '}
+                      ข้อ
+                      {bulkUploadedFileInfo.parsed.skippedCount > 0 && (
+                        <span className="text-amber-700 ml-1">
+                          (ข้ามรายการที่ไม่มีโจทย์ {bulkUploadedFileInfo.parsed.skippedCount} ข้อ)
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-emerald-800">
+                      {formatImportSummaryText(bulkUploadedFileInfo.parsed)}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+              <label className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={bulkRespectFileExamSet}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setBulkRespectFileExamSet(checked);
+                    if (bulkUploadedFileInfo?.rawText) {
+                      try {
+                        const reparsed = parseJsonQuestionsImport(bulkUploadedFileInfo.rawText, {
+                          defaultExamSetId: bulkQuestionSetId,
+                          respectItemExamSetId: checked,
+                          existingExamSets: examSets,
+                        });
+                        setBulkUploadedFileInfo({
+                          ...bulkUploadedFileInfo,
+                          parsed: reparsed,
+                          error: null,
+                        });
+                      } catch {
+                        // ignore
+                      }
+                    }
+                  }}
+                  className="rounded border-slate-300 text-indigo-600"
+                />
+                <span className="font-semibold text-slate-700">
+                  ใช้รหัสชุดข้อสอบ (<code>examSetId</code>) ตามในไฟล์ JSON
+                </span>
+              </label>
+              <label className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={bulkReplaceTargetSet}
+                  onChange={(e) => setBulkReplaceTargetSet(e.target.checked)}
+                  className="rounded border-slate-300 text-rose-600"
+                />
+                <span className="font-semibold text-slate-700">
+                  แทนที่ข้อสอบเดิมในชุดเป้าหมาย (แทนการเพิ่มต่อท้าย)
+                </span>
+              </label>
+            </div>
+
+            <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs text-slate-600 space-y-1">
+              <div>
+                <strong>รูปแบบ JSON:</strong> รองรับทั้ง Array <code>[...]</code>, Object <code>{'{ "questions": [...] }'}</code> หรือแยกตามรายวิชา <code>{'{ "thai": [...], "math": [...] }'}</code> และครบทั้ง 8 รูปแบบ O-NET 68 (<code>mc</code>, <code>numeric</code>, <code>true_false</code>, <code>ordering</code>, <code>complex_mc</code>, <code>subjective_essay</code>, <code>dnd</code>, <code>dropdown</code>) ไม่จำกัดจำนวนข้อ
+              </div>
+              <div>
+                <strong>รูปแบบ CSV (สำหรับปรนัย):</strong> รหัสวิชา(math/sci/thai/eng), มาตรฐานตัวชี้วัด, คำถาม, ตัวเลือก1, ตัวเลือก2, ตัวเลือก3, ตัวเลือก4, ข้อที่ถูก(1-4), คำอธิบายเฉลย
+              </div>
             </div>
 
             <textarea
-              rows={7}
-              required
-              placeholder={'math,ค 1.1 ม.3/1 (เลขยกกำลัง),ค่าของ 2³ × 2² เท่ากับข้อใด,8,16,32,64,3,2^(3+2) = 2^5 = 32\nsci,ว 2.3 ม.3/8 (ไฟฟ้า),หน่วยของความต่างศักย์ไฟฟ้าคือข้อใด,แอมแปร์,โอห์ม,โวลต์,วัตต์,3,ความต่างศักย์มีหน่วยเป็นโวลต์ (Volt)'}
+              rows={6}
+              required={!bulkUploadedFileInfo}
+              placeholder={
+                bulkUploadedFileInfo && !bulkQuestionText
+                  ? `ไฟล์ ${bulkUploadedFileInfo.name} ขนาดใหญ่ถูกโหลดเข้าหน่วยความจำครบทุกข้อแล้ว กดยืนยันนำเข้าด้านล่างได้เลย`
+                  : 'วางโค้ด JSON (เช่น [{...}] หรือ {"questions":[...]}) หรือ CSV ที่นี่ หรือกดปุ่ม "เลือกไฟล์ .JSON / .CSV" ด้านบน'
+              }
               value={bulkQuestionText}
-              onChange={e => setBulkQuestionText(e.target.value)}
+              onChange={e => {
+                setBulkUploadedFileInfo(null);
+                setBulkQuestionText(e.target.value);
+              }}
               className="w-full p-3.5 border border-slate-300 rounded-2xl text-xs font-mono"
             />
 
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setShowBulkQuestionModal(false)} className="px-4 py-2 rounded-xl text-sm text-slate-600 hover:bg-slate-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowBulkQuestionModal(false);
+                  setBulkUploadedFileInfo(null);
+                }}
+                className="px-4 py-2 rounded-xl text-sm text-slate-600 hover:bg-slate-100"
+              >
                 ยกเลิก
               </button>
               <button type="submit" className="px-5 py-2.5 rounded-xl text-sm font-bold bg-emerald-600 text-white hover:bg-emerald-700">
-                ยืนยันอัปโหลดข้อสอบเข้าฐานข้อมูล
+                ยืนยันนำเข้าข้อสอบทั้งหมด{bulkUploadedFileInfo?.parsed ? ` (${bulkUploadedFileInfo.parsed.questions.length} ข้อ)` : ''}
               </button>
             </div>
           </form>
@@ -4195,7 +5245,12 @@ export function ONETPrepSystem() {
                 <label className="block text-xs font-bold text-slate-700 mb-1">รายวิชา *</label>
                 <select
                   value={qForm.subject}
-                  onChange={e => setQForm({ ...qForm, subject: e.target.value })}
+                  onChange={e => {
+                    const nextSub = e.target.value;
+                    const firstStd =
+                      BLUEPRINT_STANDARDS_MATRIX.find((b) => b.subject === nextSub)?.standard || qForm.standard;
+                    setQForm({ ...qForm, subject: nextSub, standard: firstStd });
+                  }}
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white"
                 >
                   {SUBJECTS.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -4203,21 +5258,75 @@ export function ONETPrepSystem() {
               </div>
             </div>
 
+            {/* Live O-NET 2568 Quota Guidance inside Add/Edit Modal */}
+            {(() => {
+              const targetSetObj = examSets.find((s) => s.id === qForm.examSetId);
+              const subKey = qForm.subject as 'thai' | 'math' | 'sci' | 'eng';
+              const spec68 = getOnet2568Spec(subKey);
+              if (!spec68 || !targetSetObj || !isRealOnet2568ExamSet(targetSetObj)) return null;
+              const quota = computeOnet2568QuotaStatus(questions, targetSetObj.id, subKey);
+              return (
+                <div className="p-3.5 rounded-2xl bg-indigo-50/80 border border-indigo-200 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-extrabold text-indigo-900">
+                      เกณฑ์โครงสร้างข้อสอบจริง O-NET ปี 68 ({spec68.subjectName}: {quota.currentTotal}/{quota.targetTotal} ข้อ)
+                    </span>
+                    <span className="text-[11px] font-bold text-indigo-700">
+                      คลิกรูปแบบด้านล่างเพื่อเลือกสร้างให้ตรงผัง
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {quota.formats.map((f) => (
+                      <button
+                        key={f.type}
+                        type="button"
+                        onClick={() =>
+                          setQForm((prev) => ({
+                            ...prev,
+                            type: f.type,
+                            maxScore: f.type === 'subjective_essay' ? 30 : 1,
+                            essayParts:
+                              f.type === 'subjective_essay' && (!prev.essayParts || prev.essayParts.length === 0)
+                                ? createDefaultEssayParts()
+                                : prev.essayParts,
+                          }))
+                        }
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors ${
+                          qForm.type === f.type
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : f.isComplete
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-white text-slate-800 border-indigo-200 hover:bg-indigo-100'
+                        }`}
+                      >
+                        {f.shortLabel}: {f.current}/{f.count} {f.isComplete ? '✓' : `(ขาด ${f.remaining})`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">รูปแบบข้อสอบ *</label>
                 <select
                   value={qForm.type}
                   onChange={e => setQForm({ ...qForm, type: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white font-semibold"
                 >
-                  <option value="mc">เลือกตอบ (Multiple Choice)</option>
-                  <option value="dnd">ลากวางจับคู่ (Drag & Drop)</option>
+                  <option value="mc">ปรนัย 4 ตัวเลือก 1 คำตอบ (Multiple Choice)</option>
+                  <option value="numeric">ระบายคำตอบที่เป็นตัวเลข (คณิตศาสตร์)</option>
+                  <option value="true_false">ถูก-ผิด (คณิตศาสตร์)</option>
+                  <option value="ordering">เรียงลำดับ (วิทยาศาสตร์ / ภาษาอังกฤษ)</option>
+                  <option value="complex_mc">ปรนัยเลือกตอบเชิงซ้อน (วิทยาศาสตร์)</option>
+                  <option value="subjective_essay">อัตนัย 2 ข้อย่อย: 30.1 ย่อความ + 30.2 ความคิดเห็น (ไทย)</option>
+                  <option value="dnd">ลากวางจับคู่ (Drag &amp; Drop)</option>
                   <option value="dropdown">เลือกเติมคำ (Dropdown)</option>
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">มาตรฐาน/ตัวชี้วัด Blueprint *</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">ตัวชี้วัดและเนื้อหา O-NET ปี 66–68 *</label>
                 <input
                   type="text"
                   required
@@ -4228,17 +5337,17 @@ export function ONETPrepSystem() {
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
                 />
                 <datalist id="blueprint-standards-list">
-                  {BLUEPRINT_STANDARDS_MATRIX.filter(b => b.subject === qForm.subject).map(b => (
-                    <option key={b.id} value={b.standard} />
+                  {(ONET_66_68_OFFICIAL_CONTENT[qForm.subject as 'thai' | 'math' | 'sci' | 'eng'] || []).map(b => (
+                    <option key={b.standard} value={b.standard}>{b.topic} (ปี {b.years})</option>
                   ))}
                 </datalist>
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">คำถาม / คำชี้แจง *</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">คำถาม / คำชี้แจง / บทความ *</label>
               <textarea
-                rows={2}
+                rows={qForm.type === 'subjective_essay' ? 4 : 2}
                 required
                 value={qForm.question}
                 onChange={e => setQForm({ ...qForm, question: e.target.value })}
@@ -4269,6 +5378,269 @@ export function ONETPrepSystem() {
                       }}
                       className="flex-1 px-3 py-1.5 border border-slate-300 rounded-lg text-sm bg-white"
                     />
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {qForm.type === 'numeric' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-blue-50/70 p-4 rounded-2xl border border-blue-200">
+                <div>
+                  <label className="block text-xs font-bold text-blue-900 mb-1">คำตอบที่เป็นตัวเลขที่ถูกต้อง *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="เช่น 24 หรือ 12.5"
+                    value={qForm.numericAnswer}
+                    onChange={(e) => setQForm({ ...qForm, numericAnswer: e.target.value })}
+                    className="w-full px-3 py-2 border border-blue-300 rounded-xl text-sm font-mono font-bold bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-blue-900 mb-1">ค่าคลาดเคลื่อนทศนิยมที่ยอมรับได้</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    value={qForm.numericTolerance}
+                    onChange={(e) => setQForm({ ...qForm, numericTolerance: Number(e.target.value) || 0 })}
+                    className="w-full px-3 py-2 border border-blue-300 rounded-xl text-sm bg-white"
+                  />
+                </div>
+              </div>
+            )}
+
+            {qForm.type === 'true_false' && (
+              <div className="space-y-2.5 bg-cyan-50/70 p-4 rounded-2xl border border-cyan-200">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-cyan-900">รายการข้อความ ถูก-ผิด:</label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setQForm({
+                        ...qForm,
+                        trueFalseItems: [
+                          ...qForm.trueFalseItems,
+                          { id: `tf${Date.now()}`, statement: '', correct: true },
+                        ],
+                      })
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-cyan-700 text-white text-xs font-bold"
+                  >
+                    + เพิ่มข้อความย่อย
+                  </button>
+                </div>
+                {qForm.trueFalseItems.map((tf, idx) => (
+                  <div key={tf.id} className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                    <input
+                      type="text"
+                      required
+                      placeholder={`ข้อความที่ ${idx + 1}`}
+                      value={tf.statement}
+                      onChange={(e) => {
+                        const next = [...qForm.trueFalseItems];
+                        next[idx] = { ...next[idx], statement: e.target.value };
+                        setQForm({ ...qForm, trueFalseItems: next });
+                      }}
+                      className="flex-1 px-3 py-1.5 border border-slate-300 rounded-lg text-sm bg-white"
+                    />
+                    <select
+                      value={tf.correct ? 'true' : 'false'}
+                      onChange={(e) => {
+                        const next = [...qForm.trueFalseItems];
+                        next[idx] = { ...next[idx], correct: e.target.value === 'true' };
+                        setQForm({ ...qForm, trueFalseItems: next });
+                      }}
+                      className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-white"
+                    >
+                      <option value="true">เฉลย: ถูก</option>
+                      <option value="false">เฉลย: ผิด</option>
+                    </select>
+                    {qForm.trueFalseItems.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setQForm({
+                            ...qForm,
+                            trueFalseItems: qForm.trueFalseItems.filter((_, i) => i !== idx),
+                          })
+                        }
+                        className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {qForm.type === 'ordering' && (
+              <div className="space-y-2 bg-violet-50/70 p-4 rounded-2xl border border-violet-200">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-violet-900">
+                    ลำดับที่ถูกต้องจาก 1 ➔ {qForm.orderItems.length} (ระบบจะสลับลำดับให้อัตโนมัติตอนนักเรียนสอบ):
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setQForm({ ...qForm, orderItems: [...qForm.orderItems, ''] })}
+                    className="px-2.5 py-1 rounded-lg bg-violet-700 text-white text-xs font-bold"
+                  >
+                    + เพิ่มลำดับ
+                  </button>
+                </div>
+                {qForm.orderItems.map((item, idx) => (
+                  <div key={idx} className="flex items-center gap-2">
+                    <span className="w-7 h-7 rounded-lg bg-violet-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0">
+                      {idx + 1}
+                    </span>
+                    <input
+                      type="text"
+                      required
+                      placeholder={`ขั้นตอน / ประโยคลำดับที่ ${idx + 1}`}
+                      value={item}
+                      onChange={(e) => {
+                        const next = [...qForm.orderItems];
+                        next[idx] = e.target.value;
+                        setQForm({ ...qForm, orderItems: next });
+                      }}
+                      className="flex-1 px-3 py-1.5 border border-slate-300 rounded-lg text-sm bg-white"
+                    />
+                    {qForm.orderItems.length > 2 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setQForm({
+                            ...qForm,
+                            orderItems: qForm.orderItems.filter((_, i) => i !== idx),
+                          })
+                        }
+                        className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {qForm.type === 'complex_mc' && (
+              <div className="space-y-2 bg-emerald-50/70 p-4 rounded-2xl border border-emerald-200">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-emerald-900">
+                    ตัวเลือกปรนัยเชิงซ้อน (ติ๊กถูกทุกข้อที่เป็นคำตอบที่ถูกต้อง):
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setQForm({
+                        ...qForm,
+                        complexOptions: [
+                          ...qForm.complexOptions,
+                          { id: `c${Date.now()}`, text: '', isCorrect: false },
+                        ],
+                      })
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-emerald-700 text-white text-xs font-bold"
+                  >
+                    + เพิ่มตัวเลือก
+                  </button>
+                </div>
+                {qForm.complexOptions.map((opt, idx) => (
+                  <div key={opt.id} className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={opt.isCorrect}
+                      onChange={(e) => {
+                        const next = [...qForm.complexOptions];
+                        next[idx] = { ...next[idx], isCorrect: e.target.checked };
+                        setQForm({ ...qForm, complexOptions: next });
+                      }}
+                      className="w-4 h-4 rounded text-emerald-600"
+                    />
+                    <input
+                      type="text"
+                      required
+                      placeholder={`ตัวเลือกที่ ${idx + 1}`}
+                      value={opt.text}
+                      onChange={(e) => {
+                        const next = [...qForm.complexOptions];
+                        next[idx] = { ...next[idx], text: e.target.value };
+                        setQForm({ ...qForm, complexOptions: next });
+                      }}
+                      className="flex-1 px-3 py-1.5 border border-slate-300 rounded-lg text-sm bg-white"
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {qForm.type === 'subjective_essay' && (
+              <div className="space-y-3 bg-amber-50/70 p-4 rounded-2xl border border-amber-200">
+                <div className="text-xs font-extrabold text-amber-900">
+                  รายละเอียดข้อสอบอัตนัย (แบ่ง 2 ข้อย่อยตามโครงสร้าง O-NET ภาษาไทย ข้อ 30):
+                </div>
+                {qForm.essayParts.map((part, pIdx) => (
+                  <div key={part.id} className="p-3 bg-white rounded-xl border border-amber-200 space-y-2">
+                    <div className="grid grid-cols-3 gap-2">
+                      <div className="col-span-2">
+                        <label className="block text-[11px] font-bold text-slate-600 mb-0.5">ชื่อข้อย่อย *</label>
+                        <input
+                          type="text"
+                          required
+                          value={part.label}
+                          onChange={(e) => {
+                            const next = [...qForm.essayParts];
+                            next[pIdx] = { ...next[pIdx], label: e.target.value };
+                            setQForm({ ...qForm, essayParts: next });
+                          }}
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-0.5">คะแนนเต็ม *</label>
+                        <input
+                          type="number"
+                          min={1}
+                          required
+                          value={part.maxScore}
+                          onChange={(e) => {
+                            const next = [...qForm.essayParts];
+                            next[pIdx] = { ...next[pIdx], maxScore: Number(e.target.value) || 10 };
+                            setQForm({ ...qForm, essayParts: next });
+                          }}
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-0.5">คำสั่งข้อย่อย *</label>
+                      <textarea
+                        rows={2}
+                        required
+                        value={part.prompt}
+                        onChange={(e) => {
+                          const next = [...qForm.essayParts];
+                          next[pIdx] = { ...next[pIdx], prompt: e.target.value };
+                          setQForm({ ...qForm, essayParts: next });
+                        }}
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-0.5">แนวทางการตรวจให้คะแนน</label>
+                      <input
+                        type="text"
+                        value={part.sampleGuideline}
+                        onChange={(e) => {
+                          const next = [...qForm.essayParts];
+                          next[pIdx] = { ...next[pIdx], sampleGuideline: e.target.value };
+                          setQForm({ ...qForm, essayParts: next });
+                        }}
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs"
+                      />
+                    </div>
                   </div>
                 ))}
               </div>
