@@ -1,0 +1,6 @@
+{
+  "name": "Workboard — ระบบจัดการโปรเจกต์และงาน",
+  "description": "พื้นที่ทำงานจัดการโปรเจกต์ บอร์ดงาน รายการงาน และบันทึกโปรเจกต์ที่สร้างด้วย React และ TypeScript",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
