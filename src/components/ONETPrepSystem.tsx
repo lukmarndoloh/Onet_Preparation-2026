@@ -6,7 +6,8 @@ import {
   GraduationCap, ShieldCheck, Layers, HelpCircle, Check, ArrowRight,
   Sliders, FileText, TrendingUp, UserPlus, LogOut, LayoutDashboard,
   Lightbulb, Target, GripVertical, Upload, Database, FolderOpen,
-  FileSpreadsheet, Filter, CheckSquare, Calendar, Trophy, Flame
+  FileSpreadsheet, Filter, CheckSquare, Calendar, Trophy, Flame,
+  Cloud, RefreshCw
 } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
@@ -30,6 +31,15 @@ import {
   buildOverallStudentAdvice,
   buildSingleExamAdvice,
 } from './StudentAdvisor';
+import { GoogleSheetsSyncTab } from './GoogleSheetsSyncTab';
+import {
+  appendResultToGoogleSheets,
+  getInitialGasWebAppUrl,
+  loadFromGoogleSheets,
+  saveAllToGoogleSheets,
+  saveGasWebAppUrl,
+  type SyncDatabasePayload,
+} from '../utils/googleSheetsSync';
 
 // ==========================================
 // 1. TYPES, INITIAL DATA & O-NET M.3 TEST BLUEPRINT
@@ -927,69 +937,121 @@ const DropdownQuestionView = ({
 // 4. MAIN APPLICATION COMPONENT
 // ==========================================
 
+const STORAGE_KEYS = {
+  EXAM_SETS: 'onet_m3_exam_sets_v2',
+  STUDENTS: 'onet_m3_students_v2',
+  QUESTIONS: 'onet_m3_questions_v2',
+  RESULTS: 'onet_m3_results_v2',
+  INITIALIZED: 'onet_m3_initialized_v3',
+};
+
+function isLocalDbInitialized(): boolean {
+  try {
+    return (
+      localStorage.getItem(STORAGE_KEYS.INITIALIZED) === '1' ||
+      localStorage.getItem(STORAGE_KEYS.EXAM_SETS) !== null ||
+      localStorage.getItem(STORAGE_KEYS.STUDENTS) !== null ||
+      localStorage.getItem(STORAGE_KEYS.QUESTIONS) !== null ||
+      localStorage.getItem(STORAGE_KEYS.RESULTS) !== null
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function ONETPrepSystem() {
-  // Persistent States (LocalStorage)
+  // Persistent States (LocalStorage — preserves empty [] once initialized or cleared)
   const [examSets, setExamSets] = useState<ExamSetItem[]>(() => {
     try {
-      const saved = localStorage.getItem('onet_m3_exam_sets_v2');
-      if (!saved) return INITIAL_EXAM_SETS;
-      const parsed: ExamSetItem[] = JSON.parse(saved);
-      const existingIds = new Set(parsed.map((s) => s.id));
-      const missingDefaults = INITIAL_EXAM_SETS.filter((s) => !existingIds.has(s.id));
-      return [...missingDefaults, ...parsed];
-    } catch { return INITIAL_EXAM_SETS; }
+      const saved = localStorage.getItem(STORAGE_KEYS.EXAM_SETS);
+      if (saved !== null) {
+        const parsed = JSON.parse(saved);
+        return Array.isArray(parsed) ? parsed : [];
+      }
+      return isLocalDbInitialized() ? [] : INITIAL_EXAM_SETS;
+    } catch {
+      return isLocalDbInitialized() ? [] : INITIAL_EXAM_SETS;
+    }
   });
 
   const [students, setStudents] = useState<StudentItem[]>(() => {
     try {
-      const saved = localStorage.getItem('onet_m3_students_v2');
-      if (!saved) return INITIAL_STUDENTS;
-      const parsed: StudentItem[] = JSON.parse(saved);
-      return parsed.map((st) => {
-        if (st.classroom === 'ม.3/3' || st.classroom === 'ม.3/4') {
-          const fallback = INITIAL_STUDENTS.find((d) => d.id === st.id);
-          return fallback ? { ...st, classroom: fallback.classroom, number: fallback.number } : { ...st, classroom: 'ม.3/2' };
-        }
-        return st;
-      });
-    } catch { return INITIAL_STUDENTS; }
+      const saved = localStorage.getItem(STORAGE_KEYS.STUDENTS);
+      if (saved !== null) {
+        const parsed: StudentItem[] = JSON.parse(saved);
+        return Array.isArray(parsed) ? parsed : [];
+      }
+      return isLocalDbInitialized() ? [] : INITIAL_STUDENTS;
+    } catch {
+      return isLocalDbInitialized() ? [] : INITIAL_STUDENTS;
+    }
   });
 
   const [questions, setQuestions] = useState<QuestionItem[]>(() => {
     try {
-      const saved = localStorage.getItem('onet_m3_questions_v2');
-      return saved ? JSON.parse(saved) : INITIAL_QUESTIONS;
-    } catch { return INITIAL_QUESTIONS; }
+      const saved = localStorage.getItem(STORAGE_KEYS.QUESTIONS);
+      if (saved !== null) {
+        const parsed = JSON.parse(saved);
+        return Array.isArray(parsed) ? parsed : [];
+      }
+      return isLocalDbInitialized() ? [] : INITIAL_QUESTIONS;
+    } catch {
+      return isLocalDbInitialized() ? [] : INITIAL_QUESTIONS;
+    }
   });
 
   const [results, setResults] = useState<ExamResult[]>(() => {
     try {
-      const saved = localStorage.getItem('onet_m3_results_v2');
-      return saved ? JSON.parse(saved) : INITIAL_RESULTS;
-    } catch { return INITIAL_RESULTS; }
+      const saved = localStorage.getItem(STORAGE_KEYS.RESULTS);
+      if (saved !== null) {
+        const parsed = JSON.parse(saved);
+        return Array.isArray(parsed) ? parsed : [];
+      }
+      return isLocalDbInitialized() ? [] : INITIAL_RESULTS;
+    } catch {
+      return isLocalDbInitialized() ? [] : INITIAL_RESULTS;
+    }
   });
 
+  // Google Sheets (Apps Script Web App) Cloud Sync States
+  const [gasUrl, setGasUrl] = useState<string>(() => getInitialGasWebAppUrl());
+  const [isSyncingSheets, setIsSyncingSheets] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+
   useEffect(() => {
-    try { localStorage.setItem('onet_m3_exam_sets_v2', JSON.stringify(examSets)); } catch {}
+    try {
+      localStorage.setItem(STORAGE_KEYS.INITIALIZED, '1');
+      localStorage.setItem(STORAGE_KEYS.EXAM_SETS, JSON.stringify(examSets));
+    } catch {}
   }, [examSets]);
 
   useEffect(() => {
-    try { localStorage.setItem('onet_m3_students_v2', JSON.stringify(students)); } catch {}
+    try {
+      localStorage.setItem(STORAGE_KEYS.INITIALIZED, '1');
+      localStorage.setItem(STORAGE_KEYS.STUDENTS, JSON.stringify(students));
+    } catch {}
   }, [students]);
 
   useEffect(() => {
-    try { localStorage.setItem('onet_m3_questions_v2', JSON.stringify(questions)); } catch {}
+    try {
+      localStorage.setItem(STORAGE_KEYS.INITIALIZED, '1');
+      localStorage.setItem(STORAGE_KEYS.QUESTIONS, JSON.stringify(questions));
+    } catch {}
   }, [questions]);
 
   useEffect(() => {
-    try { localStorage.setItem('onet_m3_results_v2', JSON.stringify(results)); } catch {}
+    try {
+      localStorage.setItem(STORAGE_KEYS.INITIALIZED, '1');
+      localStorage.setItem(STORAGE_KEYS.RESULTS, JSON.stringify(results));
+    } catch {}
   }, [results]);
 
   // Navigation & Auth States
   const [role, setRole] = useState<'student' | 'admin' | null>(null);
   const [currentStudent, setCurrentStudent] = useState<StudentItem | null>(null);
   const [studentView, setStudentView] = useState('dashboard'); // 'dashboard' | 'setup' | 'exam' | 'result' | 'blueprint'
-  const [adminTab, setAdminTab] = useState('overview'); // 'overview' | 'questions' | 'blueprint_analysis' | 'students' | 'recommendations'
+  const [adminTab, setAdminTab] = useState('overview'); // 'overview' | 'questions' | 'blueprint_analysis' | 'students' | 'recommendations' | 'sheets_sync'
 
   // Login Modal / Selector States
   const [loginMode, setLoginMode] = useState('student');
@@ -1192,7 +1254,21 @@ export function ONETPrepSystem() {
     setLatestExamResult(newResult);
     setShowSubmitConfirm(false);
     setStudentView('result');
-    showToast('บันทึกผลการสอบเรียบร้อยแล้ว!');
+    if (gasUrl) {
+      appendResultToGoogleSheets(gasUrl, newResult)
+        .then((res) => {
+          setLastSyncedAt(res.updatedAt || new Date().toISOString());
+          setSyncError(null);
+          showToast('บันทึกผลการสอบลง Google Sheets เรียบร้อยแล้ว!');
+        })
+        .catch((err) => {
+          const msg = err instanceof Error ? err.message : 'ไม่สามารถส่งผลสอบขึ้น Google Sheets ได้';
+          setSyncError(msg);
+          showToast('บันทึกผลในเครื่องแล้ว แต่ส่งขึ้น Google Sheets ไม่สำเร็จ');
+        });
+    } else {
+      showToast('บันทึกผลการสอบเรียบร้อยแล้ว!');
+    }
   };
 
   // ==========================================
@@ -1389,7 +1465,9 @@ export function ONETPrepSystem() {
       return;
     }
 
-    setStudents(prev => [...prev, ...imported]);
+    const nextStudents = [...students, ...imported];
+    setStudents(nextStudents);
+    void pushSnapshotToSheets({ students: nextStudents });
     setBulkStudentText('');
     setShowBulkStudentModal(false);
     showToast(`นำเข้ารายชื่อนักเรียนสำเร็จ ${imported.length} คน`);
@@ -1444,7 +1522,9 @@ export function ONETPrepSystem() {
           blanks: item.blanks,
           explanation: item.explanation || ''
         }));
-        setQuestions(prev => [...formatted, ...prev]);
+        const nextQuestions = [...formatted, ...questions];
+        setQuestions(nextQuestions);
+        void pushSnapshotToSheets({ questions: nextQuestions });
         setBulkQuestionText('');
         setShowBulkQuestionModal(false);
         showToast(`นำเข้าข้อสอบ JSON สำเร็จ ${formatted.length} ข้อ`);
@@ -1484,7 +1564,9 @@ export function ONETPrepSystem() {
       return;
     }
 
-    setQuestions(prev => [...imported, ...prev]);
+    const nextQuestions = [...imported, ...questions];
+    setQuestions(nextQuestions);
+    void pushSnapshotToSheets({ questions: nextQuestions });
     setBulkQuestionText('');
     setShowBulkQuestionModal(false);
     showToast(`อัปโหลดข้อสอบเข้าฐานข้อมูลสำเร็จ ${imported.length} ข้อ`);
@@ -1500,26 +1582,133 @@ export function ONETPrepSystem() {
     reader.readAsText(file, 'UTF-8');
   };
 
-  const handleResetExamsOnly = () => {
-    localStorage.removeItem('onet_m3_exam_sets_v2');
-    localStorage.removeItem('onet_m3_questions_v2');
+  const pullFromGoogleSheets = async (
+    targetUrl: string = gasUrl,
+    options?: { silent?: boolean }
+  ) => {
+    if (!targetUrl) return;
+    setIsSyncingSheets(true);
+    setSyncError(null);
+    try {
+      const data = await loadFromGoogleSheets(targetUrl);
+      if (data.initialized) {
+        localStorage.setItem(STORAGE_KEYS.INITIALIZED, '1');
+        setExamSets(data.examSets as ExamSetItem[]);
+        setStudents(data.students as StudentItem[]);
+        setQuestions(data.questions as QuestionItem[]);
+        setResults(data.results as ExamResult[]);
+        if (!options?.silent) {
+          showToast('ดึงข้อมูลล่าสุดจาก Google Sheets เรียบร้อยแล้ว');
+        }
+      } else if (!options?.silent) {
+        showToast('เชื่อมต่อ Google Sheets สำเร็จ (ชีตยังว่าง — กด "ส่งข้อมูลในเครื่องขึ้น Sheets" เพื่อเริ่มต้น)');
+      }
+      setLastSyncedAt(data.updatedAt || new Date().toISOString());
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'ไม่สามารถดึงข้อมูลจาก Google Sheets ได้';
+      setSyncError(msg);
+      if (!options?.silent) {
+        showToast(msg);
+      }
+    } finally {
+      setIsSyncingSheets(false);
+    }
+  };
+
+  const pushSnapshotToSheets = async (
+    override?: Partial<SyncDatabasePayload>,
+    targetUrl: string = gasUrl,
+    notifySuccess?: string
+  ) => {
+    if (!targetUrl) return;
+    setIsSyncingSheets(true);
+    setSyncError(null);
+    try {
+      const payload: SyncDatabasePayload = {
+        examSets: override?.examSets ?? examSets,
+        students: override?.students ?? students,
+        questions: override?.questions ?? questions,
+        results: override?.results ?? results,
+      };
+      const res = await saveAllToGoogleSheets(targetUrl, payload);
+      setLastSyncedAt(res.updatedAt || new Date().toISOString());
+      if (notifySuccess) showToast(notifySuccess);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'ไม่สามารถบันทึกข้อมูลขึ้น Google Sheets ได้';
+      setSyncError(msg);
+      showToast(`ซิงก์ Google Sheets ไม่สำเร็จ: ${msg}`);
+    } finally {
+      setIsSyncingSheets(false);
+    }
+  };
+
+  useEffect(() => {
+    if (gasUrl) {
+      void pullFromGoogleSheets(gasUrl, { silent: true });
+    }
+  }, []);
+
+  const handleClearAllEmpty = async () => {
+    localStorage.setItem(STORAGE_KEYS.INITIALIZED, '1');
+    const emptyPayload: SyncDatabasePayload = {
+      examSets: [],
+      students: [],
+      questions: [],
+      results: [],
+    };
+    setExamSets([]);
+    setStudents([]);
+    setQuestions([]);
+    setResults([]);
+    setShowResetModal(false);
+    if (gasUrl) {
+      await pushSnapshotToSheets(
+        emptyPayload,
+        gasUrl,
+        'ล้างข้อมูลทั้งระบบและ Google Sheets เป็น 0 รายการเรียบร้อยแล้ว (จะไม่คืนค่าตัวอย่างกลับมาอีก)'
+      );
+    } else {
+      showToast('ล้างข้อมูลทั้งหมดเป็น 0 รายการเรียบร้อยแล้ว (จะไม่คืนค่าตัวอย่างกลับมาอีก)');
+    }
+  };
+
+  const handleResetExamsOnly = async () => {
+    localStorage.setItem(STORAGE_KEYS.INITIALIZED, '1');
     setExamSets(INITIAL_EXAM_SETS);
     setQuestions(INITIAL_QUESTIONS);
     setShowResetModal(false);
-    showToast('รีเซ็ตคลังข้อสอบและชุดข้อสอบเป็นค่าเริ่มต้นเรียบร้อยแล้ว');
+    if (gasUrl) {
+      await pushSnapshotToSheets(
+        { examSets: INITIAL_EXAM_SETS, questions: INITIAL_QUESTIONS },
+        gasUrl,
+        'รีเซ็ตคลังข้อสอบเป็นค่าเริ่มต้นและซิงก์ขึ้น Google Sheets เรียบร้อยแล้ว'
+      );
+    } else {
+      showToast('รีเซ็ตคลังข้อสอบและชุดข้อสอบเป็นค่าเริ่มต้นเรียบร้อยแล้ว');
+    }
   };
 
-  const handleResetAllData = () => {
-    localStorage.removeItem('onet_m3_exam_sets_v2');
-    localStorage.removeItem('onet_m3_students_v2');
-    localStorage.removeItem('onet_m3_questions_v2');
-    localStorage.removeItem('onet_m3_results_v2');
+  const handleResetAllData = async () => {
+    localStorage.setItem(STORAGE_KEYS.INITIALIZED, '1');
     setExamSets(INITIAL_EXAM_SETS);
     setStudents(INITIAL_STUDENTS);
     setQuestions(INITIAL_QUESTIONS);
     setResults(INITIAL_RESULTS);
     setShowResetModal(false);
-    showToast('รีเซ็ตข้อมูลทั้งระบบกลับเป็นค่าเริ่มต้นเรียบร้อยแล้ว');
+    if (gasUrl) {
+      await pushSnapshotToSheets(
+        {
+          examSets: INITIAL_EXAM_SETS,
+          students: INITIAL_STUDENTS,
+          questions: INITIAL_QUESTIONS,
+          results: INITIAL_RESULTS,
+        },
+        gasUrl,
+        'รีเซ็ตข้อมูลทั้งระบบกลับเป็นชุดตัวอย่างและซิงก์ขึ้น Google Sheets เรียบร้อยแล้ว'
+      );
+    } else {
+      showToast('รีเซ็ตข้อมูลทั้งระบบกลับเป็นค่าเริ่มต้นเรียบร้อยแล้ว');
+    }
   };
 
   const handleImportPdfQuestions = (
@@ -1539,7 +1728,9 @@ export function ONETPrepSystem() {
       correctAnswer: item.correctAnswer,
       explanation: item.explanation,
     }));
-    setQuestions((prev) => [...formatted, ...prev]);
+    const nextQuestions = [...formatted, ...questions];
+    setQuestions(nextQuestions);
+    void pushSnapshotToSheets({ questions: nextQuestions });
     showToast(`นำเข้าข้อสอบจากไฟล์ PDF สำเร็จ ${formatted.length} ข้อ`);
   };
 
@@ -1563,7 +1754,9 @@ export function ONETPrepSystem() {
       blanks: item.blanks,
       explanation: item.explanation,
     }));
-    setQuestions((prev) => [...formatted, ...prev]);
+    const nextQuestions = [...formatted, ...questions];
+    setQuestions(nextQuestions);
+    void pushSnapshotToSheets({ questions: nextQuestions });
     showToast(`นำเข้าข้อสอบเข้าคลังสำเร็จ ${formatted.length} ข้อ`);
   };
 
@@ -1616,14 +1809,21 @@ export function ONETPrepSystem() {
               </div>
             </div>
 
-            <div className="pt-8 mt-8 border-t border-white/15 flex items-center justify-between text-xs text-indigo-200">
+            <div className="pt-8 mt-8 border-t border-white/15 flex items-center justify-between gap-2 text-xs text-indigo-200">
               <span>ฐานข้อมูล: ข้อสอบ {questions.length} ข้อ | นักเรียน {students.length} คน</span>
-              <button
-                onClick={handleResetAllData}
-                className="underline hover:text-white transition-colors"
-              >
-                รีเซ็ตข้อมูล
-              </button>
+              {gasUrl ? (
+                <button
+                  type="button"
+                  onClick={() => void pullFromGoogleSheets(gasUrl)}
+                  disabled={isSyncingSheets}
+                  className="inline-flex items-center gap-1 text-emerald-200 hover:text-white font-semibold"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncingSheets ? 'animate-spin' : ''}`} />
+                  <span>ซิงก์ Google Sheets</span>
+                </button>
+              ) : (
+                <span className="text-indigo-200/80">บันทึกในเครื่อง (เข้าเมนูแอดมินเพื่อเชื่อม Google Sheets)</span>
+              )}
             </div>
           </div>
 
@@ -2836,7 +3036,9 @@ export function ONETPrepSystem() {
       title: newSetForm.title.trim(),
       description: newSetForm.description.trim()
     };
-    setExamSets(prev => [created, ...prev]);
+    const nextExamSets = [created, ...examSets];
+    setExamSets(nextExamSets);
+    void pushSnapshotToSheets({ examSets: nextExamSets });
     setNewSetForm({ category: 'real_onet', year: '2568', title: '', description: '' });
     setShowExamSetModal(false);
     showToast(`สร้างชุดข้อสอบ "${created.title}" เรียบร้อยแล้ว`);
@@ -2923,17 +3125,23 @@ export function ONETPrepSystem() {
     }
 
     if (editingQuestion) {
-      setQuestions(prev => prev.map(item => item.id === editingQuestion.id ? baseObj : item));
+      const nextQuestions = questions.map(item => item.id === editingQuestion.id ? baseObj : item);
+      setQuestions(nextQuestions);
+      void pushSnapshotToSheets({ questions: nextQuestions });
       showToast('แก้ไขข้อสอบเรียบร้อยแล้ว');
     } else {
-      setQuestions(prev => [baseObj, ...prev]);
+      const nextQuestions = [baseObj, ...questions];
+      setQuestions(nextQuestions);
+      void pushSnapshotToSheets({ questions: nextQuestions });
       showToast('เพิ่มข้อสอบใหม่เข้าฐานข้อมูลเรียบร้อยแล้ว');
     }
     setShowQuestionModal(false);
   };
 
   const handleDeleteQuestion = (id: string) => {
-    setQuestions(prev => prev.filter(q => q.id !== id));
+    const nextQuestions = questions.filter(q => q.id !== id);
+    setQuestions(nextQuestions);
+    void pushSnapshotToSheets({ questions: nextQuestions });
     showToast('ลบข้อสอบออกจากฐานข้อมูลแล้ว');
   };
 
@@ -2959,29 +3167,35 @@ export function ONETPrepSystem() {
     e.preventDefault();
     if (!studentForm.name.trim() || !studentForm.studentCode.trim()) return;
     if (editingStudent) {
-      setStudents(prev => prev.map(s => s.id === editingStudent.id ? {
+      const nextStudents = students.map(s => s.id === editingStudent.id ? {
         ...s,
         studentCode: studentForm.studentCode.trim(),
         name: studentForm.name.trim(),
         classroom: studentForm.classroom.trim(),
         number: Number(studentForm.number) || 1
-      } : s));
+      } : s);
+      setStudents(nextStudents);
+      void pushSnapshotToSheets({ students: nextStudents });
       showToast('แก้ไขข้อมูลนักเรียนเรียบร้อยแล้ว');
     } else {
-      setStudents(prev => [...prev, {
+      const nextStudents = [...students, {
         id: `STU-${Date.now()}`,
         studentCode: studentForm.studentCode.trim(),
         name: studentForm.name.trim(),
         classroom: studentForm.classroom.trim(),
         number: Number(studentForm.number) || 1
-      }]);
+      }];
+      setStudents(nextStudents);
+      void pushSnapshotToSheets({ students: nextStudents });
       showToast('เพิ่มรายชื่อนักเรียนเรียบร้อยแล้ว');
     }
     setShowStudentModal(false);
   };
 
   const handleDeleteStudent = (id: string) => {
-    setStudents(prev => prev.filter(s => s.id !== id));
+    const nextStudents = students.filter(s => s.id !== id);
+    setStudents(nextStudents);
+    void pushSnapshotToSheets({ students: nextStudents });
     showToast('ลบรายชื่อนักเรียนออกจากระบบแล้ว');
   };
 
@@ -3047,12 +3261,24 @@ export function ONETPrepSystem() {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
+            {gasUrl && (
+              <button
+                type="button"
+                onClick={() => void pullFromGoogleSheets(gasUrl)}
+                disabled={isSyncingSheets}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-xs font-bold text-white"
+                title="ดึงข้อมูลล่าสุดจาก Google Sheets"
+              >
+                <RefreshCw className={`w-4 h-4 ${isSyncingSheets ? 'animate-spin' : ''}`} />
+                <span className="hidden md:inline">ซิงก์ Sheets</span>
+              </button>
+            )}
             <button
               onClick={() => setAdminTab('ai_studio')}
               className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white"
             >
               <Sparkles className="w-4 h-4" />
-              <span>ค้นหา & สร้างข้อสอบปี 69</span>
+              <span className="hidden sm:inline">ค้นหา & สร้างข้อสอบปี 69</span>
             </button>
             <button
               onClick={exportCSVReport}
@@ -3066,7 +3292,7 @@ export function ONETPrepSystem() {
               className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-xs font-bold text-white"
             >
               <RotateCcw className="w-4 h-4" />
-              <span>รีเซ็ตข้อมูล / ข้อสอบ</span>
+              <span>ล้าง / รีเซ็ตข้อมูล</span>
             </button>
             <button
               onClick={() => setRole(null)}
@@ -3089,13 +3315,19 @@ export function ONETPrepSystem() {
               { id: 'blueprint_analysis', label: 'วิเคราะห์ตาม O-NET Test Blueprint', icon: Target },
               { id: 'students', label: 'จัดการรายชื่อนักเรียน', icon: Users },
               { id: 'recommendations', label: 'ข้อเสนอแนะสำหรับครู', icon: Lightbulb },
+              { id: 'sheets_sync', label: gasUrl ? 'Google Sheets (เชื่อมต่อแล้ว)' : 'เชื่อม Google Sheets / Backup', icon: Cloud },
             ].map(tab => {
               const Icon = tab.icon;
               const active = adminTab === tab.id;
               return (
                 <button
                   key={tab.id}
-                  onClick={() => setAdminTab(tab.id)}
+                  onClick={() => {
+                    setAdminTab(tab.id);
+                    if (gasUrl && (tab.id === 'overview' || tab.id === 'leaderboard')) {
+                      void pullFromGoogleSheets(gasUrl, { silent: true });
+                    }
+                  }}
                   className={`flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-bold whitespace-nowrap border-b-2 transition-all ${
                     active
                       ? 'border-indigo-400 text-white bg-slate-900/50'
@@ -3688,18 +3920,59 @@ export function ONETPrepSystem() {
         {adminTab === 'leaderboard' && (
           <LeaderboardPanel students={students} results={results} />
         )}
+
+        {/* ---------------- TAB 8: GOOGLE SHEETS CLOUD SYNC & BACKUP ---------------- */}
+        {adminTab === 'sheets_sync' && (
+          <GoogleSheetsSyncTab
+            gasUrl={gasUrl}
+            isSyncing={isSyncingSheets}
+            lastSyncedAt={lastSyncedAt}
+            syncError={syncError}
+            currentData={{ examSets, students, questions, results }}
+            onConnectAndPull={async (url) => {
+              saveGasWebAppUrl(url);
+              setGasUrl(url);
+              await pullFromGoogleSheets(url);
+            }}
+            onPullFromSheets={async () => {
+              await pullFromGoogleSheets(gasUrl);
+            }}
+            onPushToSheets={async () => {
+              await pushSnapshotToSheets(undefined, gasUrl, 'ส่งข้อมูลทั้งหมดขึ้น Google Sheets เรียบร้อยแล้ว');
+            }}
+            onDisconnect={() => {
+              saveGasWebAppUrl('');
+              setGasUrl('');
+              setSyncError(null);
+              showToast('ตัดการเชื่อมต่อ Google Sheets แล้ว (เปลี่ยนเป็นบันทึกเฉพาะในเครื่อง)');
+            }}
+            onRestoreBackup={async (backup) => {
+              localStorage.setItem(STORAGE_KEYS.INITIALIZED, '1');
+              setExamSets(backup.examSets as ExamSetItem[]);
+              setStudents(backup.students as StudentItem[]);
+              setQuestions(backup.questions as QuestionItem[]);
+              setResults(backup.results as ExamResult[]);
+              if (gasUrl) {
+                await pushSnapshotToSheets(backup, gasUrl, 'กู้คืนไฟล์ Backup และซิงก์ขึ้น Google Sheets เรียบร้อยแล้ว');
+              } else {
+                showToast('กู้คืนข้อมูลจากไฟล์ Backup JSON เรียบร้อยแล้ว');
+              }
+            }}
+            onNotify={(msg) => showToast(msg)}
+          />
+        )}
       </main>
 
       {/* ==================== MODALS FOR ADMIN ==================== */}
 
-      {/* 0. Admin Reset Exams / System Data Confirmation Modal */}
+      {/* 0. Admin Reset / Clear Data Confirmation Modal */}
       {showResetModal && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
               <h3 className="font-extrabold text-lg text-slate-900 flex items-center gap-2">
                 <RotateCcw className="w-5 h-5 text-amber-600" />
-                <span>รีเซ็ตคลังข้อสอบ / ข้อมูลทั้งระบบ</span>
+                <span>จัดการล้าง / รีเซ็ตข้อมูลระบบ</span>
               </h3>
               <button type="button" onClick={() => setShowResetModal(false)} className="text-slate-400 hover:text-slate-600">
                 <XCircle className="w-6 h-6" />
@@ -3707,29 +3980,40 @@ export function ONETPrepSystem() {
             </div>
 
             <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              เลือกรูปแบบการรีเซ็ตที่ต้องการ (การดำเนินการนี้จะคืนค่าข้อมูลกลับเป็นชุดตั้งต้นของระบบ):
+              เลือกรูปแบบที่ต้องการ {gasUrl ? '(จะซิงก์ไปยัง Google Sheets ให้อัตโนมัติ)' : ''}:
             </p>
 
             <div className="space-y-2.5">
               <button
                 type="button"
-                onClick={handleResetExamsOnly}
-                className="w-full p-3.5 rounded-2xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-left transition-colors"
+                onClick={() => void handleClearAllEmpty()}
+                className="w-full p-3.5 rounded-2xl border-2 border-slate-800 bg-slate-900 hover:bg-slate-800 text-left transition-colors"
               >
-                <div className="font-extrabold text-sm text-amber-900">1. รีเซ็ตเฉพาะคลังข้อสอบและชุดข้อสอบ</div>
-                <div className="text-xs text-amber-800 mt-0.5">
-                  คืนค่าข้อสอบและชุดข้อสอบทั้งหมดเป็นค่าเริ่มต้น (เก็บรายชื่อนักเรียนและผลสอบเดิมไว้)
+                <div className="font-extrabold text-sm text-white">1. ล้างข้อมูลทั้งหมดให้ว่างเปล่า (0 รายการ)</div>
+                <div className="text-xs text-slate-300 mt-0.5">
+                  ลบชุดข้อสอบ ข้อสอบ รายชื่อนักเรียน และผลสอบทั้งหมดออกถาวร (ไม่คืนค่าตัวอย่างกลับมาเมื่อรีเฟรช)
                 </div>
               </button>
 
               <button
                 type="button"
-                onClick={handleResetAllData}
+                onClick={() => void handleResetExamsOnly()}
+                className="w-full p-3.5 rounded-2xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-left transition-colors"
+              >
+                <div className="font-extrabold text-sm text-amber-900">2. คืนค่าเฉพาะคลังข้อสอบและชุดข้อสอบตัวอย่าง</div>
+                <div className="text-xs text-amber-800 mt-0.5">
+                  นำข้อสอบและชุดข้อสอบตัวอย่างกลับมา (เก็บรายชื่อนักเรียนและผลสอบเดิมไว้)
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleResetAllData()}
                 className="w-full p-3.5 rounded-2xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-left transition-colors"
               >
-                <div className="font-extrabold text-sm text-rose-900">2. รีเซ็ตข้อมูลทั้งระบบ (Full Reset)</div>
+                <div className="font-extrabold text-sm text-rose-900">3. รีเซ็ตทั้งระบบกลับเป็นข้อมูลตัวอย่างเริ่มต้น</div>
                 <div className="text-xs text-rose-800 mt-0.5">
-                  คืนค่าข้อสอบ ชุดข้อสอบ รายชื่อนักเรียน (ม.3/1 และ ม.3/2) และประวัติผลสอบทั้งหมดกลับเป็นค่าเริ่มต้น
+                  คืนค่าข้อสอบ ชุดข้อสอบ รายชื่อนักเรียนตัวอย่าง (ม.3/1 และ ม.3/2) และผลสอบตัวอย่างทั้งหมด
                 </div>
               </button>
             </div>
