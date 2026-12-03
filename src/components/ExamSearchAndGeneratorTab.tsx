@@ -11,6 +11,14 @@ import {
   Target,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import {
+  type CuratedExamJsonItem,
+  filterAndAnalyzeExams,
+  generateBlueprintQuestionsClient,
+  getApiUrl,
+  isStaticGitHubPagesHost,
+  safeFetchJson,
+} from '../utils/clientOnetEngine';
 
 export interface StudioQuestionItem {
   subject: string;
@@ -105,28 +113,49 @@ export function ExamSearchAndGeneratorTab({
     setIsSearching(true);
     setSearchError(null);
     try {
-      const res = await fetch('/api/search-onet-exams', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          subject: searchSubject,
-          examCategory: searchCategory,
-          year: searchYear,
-          topic: searchTopic,
-          count: searchCount,
-          mode: engineMode,
-        }),
-      });
-      const data = (await res.json()) as {
-        error?: string;
+      let data: {
         analysisSummary?: string;
         blueprintTrends?: string[];
         sources?: Array<{ title: string; uri: string }>;
         questions?: Array<Omit<StudioQuestionItem, 'type'>>;
       };
-      if (!res.ok) {
-        throw new Error(data.error || 'เกิดข้อผิดพลาดในการค้นหาและวิเคราะห์ข้อสอบ');
+
+      if (engineMode === 'free') {
+        const basePath = (import.meta.env.BASE_URL || '/Onet_Preparation-2026/').replace(/\/?$/, '/');
+        const examJsonUrl = `${basePath}data/onet-exams.json`;
+        const bank = await safeFetchJson<CuratedExamJsonItem[]>(examJsonUrl);
+        data = filterAndAnalyzeExams(bank, {
+          subject: searchSubject,
+          examCategory: searchCategory,
+          year: searchYear,
+          topic: searchTopic,
+          count: searchCount,
+        });
+      } else {
+        if (isStaticGitHubPagesHost()) {
+          throw new Error(
+            'GitHub Pages เป็น Static Hosting ไม่สามารถรัน Express API (/api/search-onet-exams) ได้โดยตรง กรุณาเลือก "โหมดฟรี 100%" หรือนำ Backend (server.ts) ไป Deploy บน Render / Railway / Cloud Run แล้วตั้งค่า VITE_API_BASE_URL'
+          );
+        }
+        data = await safeFetchJson<{
+          analysisSummary?: string;
+          blueprintTrends?: string[];
+          sources?: Array<{ title: string; uri: string }>;
+          questions?: Array<Omit<StudioQuestionItem, 'type'>>;
+        }>(getApiUrl('/api/search-onet-exams'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            subject: searchSubject,
+            examCategory: searchCategory,
+            year: searchYear,
+            topic: searchTopic,
+            count: searchCount,
+            mode: engineMode,
+          }),
+        });
       }
+
       setSearchSummary(data.analysisSummary || '');
       setSearchTrends(Array.isArray(data.blueprintTrends) ? data.blueprintTrends : []);
       setSearchSources(Array.isArray(data.sources) ? data.sources : []);
@@ -151,27 +180,44 @@ export function ExamSearchAndGeneratorTab({
     setIsGenerating(true);
     setGenError(null);
     try {
-      const res = await fetch('/api/generate-blueprint-questions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      let data: {
+        blueprintNote?: string;
+        questions?: StudioQuestionItem[];
+      };
+
+      if (engineMode === 'free') {
+        data = generateBlueprintQuestionsClient({
           subject: genSubject,
           standard: genStandard,
           questionType: genType,
           difficulty: genDifficulty,
           count: genCount,
           topicHint: genTopicHint,
-          mode: engineMode,
-        }),
-      });
-      const data = (await res.json()) as {
-        error?: string;
-        blueprintNote?: string;
-        questions?: StudioQuestionItem[];
-      };
-      if (!res.ok) {
-        throw new Error(data.error || 'เกิดข้อผิดพลาดในการสร้างข้อสอบ Blueprint 2569');
+        });
+      } else {
+        if (isStaticGitHubPagesHost()) {
+          throw new Error(
+            'GitHub Pages ไม่รองรับ Express API (/api/generate-blueprint-questions) กรุณาเลือก "โหมดฟรี 100%" หรือเชื่อมต่อ Backend ผ่าน VITE_API_BASE_URL'
+          );
+        }
+        data = await safeFetchJson<{
+          blueprintNote?: string;
+          questions?: StudioQuestionItem[];
+        }>(getApiUrl('/api/generate-blueprint-questions'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            subject: genSubject,
+            standard: genStandard,
+            questionType: genType,
+            difficulty: genDifficulty,
+            count: genCount,
+            topicHint: genTopicHint,
+            mode: engineMode,
+          }),
+        });
       }
+
       setGenBlueprintNote(data.blueprintNote || '');
       const qs = Array.isArray(data.questions) ? data.questions : [];
       setGeneratedQuestions(qs);

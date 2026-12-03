@@ -1,5 +1,6 @@
 import { AlertCircle, CheckCircle2, FileText, Loader2, Sparkles, Upload, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { getApiUrl, isStaticGitHubPagesHost, safeFetchJson } from '../utils/clientOnetEngine';
 
 export interface ParsedPdfQuestion {
   subject: string;
@@ -86,8 +87,16 @@ export function PdfAnalyzeModal({
     setIsAnalyzing(true);
     setErrorMsg(null);
     try {
+      if (isStaticGitHubPagesHost()) {
+        throw new Error(
+          'การวิเคราะห์ไฟล์ PDF ต้องอาศัย Express Backend (/api/analyze-pdf) ซึ่ง GitHub Pages ไม่สามารถรันฝั่งเซิร์ฟเวอร์ได้ กรุณานำ server.ts ไป Deploy บน Render / Railway / Cloud Run แล้วกำหนดค่า VITE_API_BASE_URL ในขั้นตอน Build'
+        );
+      }
       const base64Data = await readFileAsBase64(selectedFile);
-      const res = await fetch('/api/analyze-pdf', {
+      const data = await safeFetchJson<{
+        summary?: string;
+        questions?: ParsedPdfQuestion[];
+      }>(getApiUrl('/api/analyze-pdf'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -97,15 +106,6 @@ export function PdfAnalyzeModal({
           mode: engineMode,
         }),
       });
-      const data = (await res.json()) as {
-        error?: string;
-        summary?: string;
-        questions?: ParsedPdfQuestion[];
-      };
-
-      if (!res.ok) {
-        throw new Error(data.error || 'เกิดข้อผิดพลาดระหว่างวิเคราะห์ไฟล์ PDF');
-      }
 
       setAnalysisSummary(data.summary || '');
       setParsedQuestions(Array.isArray(data.questions) ? data.questions : []);
