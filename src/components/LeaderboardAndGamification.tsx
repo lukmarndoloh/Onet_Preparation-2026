@@ -35,7 +35,7 @@ const LEVELS = [
 export function computeExamXp(result: Pick<AdvisorResultRef, 'score' | 'percentage'>): number {
   const baseXp = result.score * 20 + 30;
   const bonus = result.percentage >= 80 ? 50 : result.percentage >= 60 ? 20 : 0;
-  return baseXp + bonus;
+  return Math.round(baseXp + bonus);
 }
 
 export function computeStudentGamification(

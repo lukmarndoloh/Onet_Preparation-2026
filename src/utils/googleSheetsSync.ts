@@ -21,7 +21,14 @@ export interface SyncQuestionItem {
   itemNumber?: number;
   maxScore?: number;
   question: string;
+  questionImage?: string;
   options?: string[];
+  optionImages?: Array<string | null>;
+  needsQuestionImage?: boolean;
+  needsOptionImages?: boolean;
+  imageRequirementNote?: string;
+  imageGroupKey?: string;
+  sectionTitle?: string;
   correctAnswer?: number;
   pairs?: SyncQuestionPair[];
   template?: string;
@@ -30,7 +37,7 @@ export interface SyncQuestionItem {
   numericTolerance?: number;
   trueFalseItems?: Array<{ id: string; statement: string; correct: boolean }>;
   orderItems?: string[];
-  complexOptions?: Array<{ id: string; text: string; isCorrect: boolean }>;
+  complexOptions?: Array<{ id: string; text: string; isCorrect: boolean; image?: string }>;
   essayParts?: Array<{
     id: string;
     label: string;
@@ -363,12 +370,22 @@ function safeJsonCell(obj, maxChars) {
       if (!item || typeof item !== 'object') return item;
       var copy = {};
       for (var k in item) {
-        if (k !== 'explanation') copy[k] = item[k];
+        if (k !== 'explanation' && k !== 'questionImage' && k !== 'optionImages') copy[k] = item[k];
       }
       return copy;
     });
     var compactStr = JSON.stringify(compact);
     if (compactStr.length <= limit) return compactStr;
+    return '[]';
+  }
+  if (obj && typeof obj === 'object') {
+    var compactObj = {};
+    for (var key in obj) {
+      if (key !== 'optionImages' && key !== 'questionImage') compactObj[key] = obj[key];
+    }
+    var compactObjStr = JSON.stringify(compactObj);
+    if (compactObjStr.length <= limit) return compactObjStr;
+    return '{}';
   }
   return '[]';
 }
@@ -498,6 +515,13 @@ function readAllData(ss) {
       if (extraMeta && typeof extraMeta === 'object') {
         if (extraMeta.itemNumber !== undefined) qItem.itemNumber = extraMeta.itemNumber;
         if (extraMeta.maxScore !== undefined) qItem.maxScore = extraMeta.maxScore;
+        if (extraMeta.questionImage) qItem.questionImage = extraMeta.questionImage;
+        if (Array.isArray(extraMeta.optionImages)) qItem.optionImages = extraMeta.optionImages;
+        if (extraMeta.needsQuestionImage !== undefined) qItem.needsQuestionImage = Boolean(extraMeta.needsQuestionImage);
+        if (extraMeta.needsOptionImages !== undefined) qItem.needsOptionImages = Boolean(extraMeta.needsOptionImages);
+        if (extraMeta.imageRequirementNote) qItem.imageRequirementNote = extraMeta.imageRequirementNote;
+        if (extraMeta.imageGroupKey) qItem.imageGroupKey = extraMeta.imageGroupKey;
+        if (extraMeta.sectionTitle) qItem.sectionTitle = extraMeta.sectionTitle;
         if (extraMeta.numericAnswer !== undefined) qItem.numericAnswer = extraMeta.numericAnswer;
         if (extraMeta.numericTolerance !== undefined) qItem.numericTolerance = extraMeta.numericTolerance;
         if (Array.isArray(extraMeta.trueFalseItems)) qItem.trueFalseItems = extraMeta.trueFalseItems;
@@ -613,6 +637,13 @@ function doPost(e) {
       var extraPayload = {};
       if (q.itemNumber !== undefined) extraPayload.itemNumber = q.itemNumber;
       if (q.maxScore !== undefined) extraPayload.maxScore = q.maxScore;
+      if (q.questionImage) extraPayload.questionImage = q.questionImage;
+      if (Array.isArray(q.optionImages) && q.optionImages.length > 0) extraPayload.optionImages = q.optionImages;
+      if (q.needsQuestionImage) extraPayload.needsQuestionImage = true;
+      if (q.needsOptionImages) extraPayload.needsOptionImages = true;
+      if (q.imageRequirementNote) extraPayload.imageRequirementNote = q.imageRequirementNote;
+      if (q.imageGroupKey) extraPayload.imageGroupKey = q.imageGroupKey;
+      if (q.sectionTitle) extraPayload.sectionTitle = q.sectionTitle;
       if (q.numericAnswer !== undefined) extraPayload.numericAnswer = q.numericAnswer;
       if (q.numericTolerance !== undefined) extraPayload.numericTolerance = q.numericTolerance;
       if (q.trueFalseItems) extraPayload.trueFalseItems = q.trueFalseItems;

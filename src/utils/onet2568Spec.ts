@@ -26,10 +26,13 @@ export interface TrueFalseSubItem {
   correct: boolean;
 }
 
+export const MAX_CUSTOM_EXAM_QUESTIONS = 40;
+
 export interface ComplexMcOption {
   id: string;
   text: string;
   isCorrect: boolean;
+  image?: string;
 }
 
 export interface EssayPartSpec {
@@ -52,7 +55,14 @@ export interface OnetQuestionData {
   itemNumber?: number;
   maxScore?: number;
   question: string;
+  questionImage?: string;
   options?: string[];
+  optionImages?: Array<string | null>;
+  needsQuestionImage?: boolean;
+  needsOptionImages?: boolean;
+  imageRequirementNote?: string;
+  imageGroupKey?: string;
+  sectionTitle?: string;
   correctAnswer?: number;
   pairs?: QuestionPairSpec[];
   template?: string;
@@ -74,12 +84,27 @@ export interface SubjectFormatQuota {
   note?: string;
 }
 
+export interface SubjectPartSpec {
+  id: string;
+  title: string;
+  thaiTitle: string;
+  rangeLabel: string;
+  startItem: number;
+  endItem: number;
+  count: number;
+  maxScore: number;
+}
+
 export interface SubjectOnet2568Spec {
   subject: 'thai' | 'math' | 'sci' | 'eng';
   subjectName: string;
   totalQuestions: number;
   durationMinutes: number;
+  maxScore?: number;
+  pointsPerQuestion?: number;
+  scoreDecimalPlaces?: number;
   formats: SubjectFormatQuota[];
+  parts?: SubjectPartSpec[];
   summaryText: string;
 }
 
@@ -144,6 +169,44 @@ export const QUESTION_TYPE_META: Record<
 
 export const ONET_EXAM_DURATION_MINUTES = 60;
 export const ONET_EXAM_DURATION_SECONDS = 60 * 60; // 1 ชั่วโมง (3,600 วินาที) ต่อรายวิชา
+
+export const ONET_2568_ENG_TOTAL_QUESTIONS = 32;
+export const ONET_2568_ENG_DURATION_MINUTES = 90;
+export const ONET_2568_ENG_TOTAL_SCORE = 100;
+export const ONET_2568_ENG_POINTS_PER_ITEM = 3.125;
+
+export const ONET_2568_ENG_PARTS_SPEC: SubjectPartSpec[] = [
+  {
+    id: 'part1',
+    title: 'Part 1: Listening and Speaking',
+    thaiTitle: 'การฟังและการพูด',
+    rangeLabel: 'ข้อที่ 1–9',
+    startItem: 1,
+    endItem: 9,
+    count: 9,
+    maxScore: 28.125,
+  },
+  {
+    id: 'part2',
+    title: 'Part 2: Reading',
+    thaiTitle: 'การอ่าน',
+    rangeLabel: 'ข้อที่ 10–23',
+    startItem: 10,
+    endItem: 23,
+    count: 14,
+    maxScore: 43.75,
+  },
+  {
+    id: 'part3',
+    title: 'Part 3: Writing',
+    thaiTitle: 'การเขียนและไวยากรณ์',
+    rangeLabel: 'ข้อที่ 24–32',
+    startItem: 24,
+    endItem: 32,
+    count: 9,
+    maxScore: 28.125,
+  },
+];
 
 export const PRACTICE_EXAM_QUESTION_COUNT = 20;
 export const PRACTICE_EXAM_DURATION_MINUTES = 40;
@@ -237,22 +300,29 @@ export const ONET_2568_BLUEPRINT_SPEC: Record<
     subject: 'eng',
     subjectName: 'ภาษาอังกฤษ',
     totalQuestions: 32,
-    durationMinutes: 60,
+    durationMinutes: 90,
+    maxScore: 100,
+    pointsPerQuestion: 3.125,
+    scoreDecimalPlaces: 2,
     formats: [
       {
         type: 'mc',
         label: 'ปรนัย 4 ตัวเลือก 1 คำตอบ',
         shortLabel: 'ปรนัย 4 ตัวเลือก',
         count: 31,
+        note: '31 ข้อ × 3.125 คะแนน = 96.875 คะแนน',
       },
       {
-        type: 'ordering',
-        label: 'เรียงลำดับ',
-        shortLabel: 'เรียงลำดับ',
+        type: 'dropdown',
+        label: 'เลือกเติมคำ (Dropdown ข้อย่อย 10.1–10.6)',
+        shortLabel: 'เลือกเติมคำ (Dropdown)',
         count: 1,
+        note: '1 ข้อ (6 ข้อย่อย) × 3.125 คะแนน = 3.125 คะแนน (ข้อ 10: ต้องเลือกถูกครบ D-A-B-C-F-E ได้ 3.125, ผิดข้อย่อยเดียวได้ 0)',
       },
     ],
-    summaryText: 'รวม 32 ข้อ: ปรนัย 31 ข้อ • เรียงลำดับ 1 ข้อ',
+    parts: ONET_2568_ENG_PARTS_SPEC,
+    summaryText:
+      'รวม 32 ข้อ (คะแนนเต็ม 100.00 • ข้อละ 3.125 คะแนน • เวลา 90 นาที): ปรนัย 31 ข้อ (96.875) • เลือกเติมคำ Dropdown (6 ข้อย่อย) 1 ข้อ (3.125)',
   },
 };
 
@@ -622,6 +692,51 @@ export function isRealOnet2568ExamSet(examSet?: {
   );
 }
 
+export function isOnet2568EngScoringRule(params: {
+  subject?: string;
+  examSetId?: string;
+  examYear?: string;
+  examCategory?: string;
+  totalQuestions?: number;
+  totalScore?: number;
+}): boolean {
+  if (params.subject !== 'eng') return false;
+  const setId = String(params.examSetId || '').trim();
+  const yr = String(params.examYear || '').trim();
+  if (setId === 'SET-TEACHER-PRACTICE' || params.examCategory === 'practice') return false;
+  if (setId === 'SET-REAL-2568') return true;
+  if (yr === '2568' && params.examCategory !== 'practice') return true;
+  if (setId.includes('2568') && params.totalQuestions === 32) return true;
+  if (
+    params.totalScore !== undefined &&
+    Math.abs(params.totalScore - 100) < 0.01 &&
+    params.totalQuestions === 32
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function formatOnetScoreDisplay(
+  value: number,
+  decimalPlaces = 0
+): string {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return decimalPlaces === 2 ? '0.00' : '0';
+  if (decimalPlaces === 2) {
+    return num.toFixed(2);
+  }
+  return Number.isInteger(num) ? String(num) : String(Number(num.toFixed(2)));
+}
+
+export function getOnet2568EngPartForItem(itemNumber: number) {
+  return (
+    ONET_2568_ENG_PARTS_SPEC.find(
+      (p) => itemNumber >= p.startItem && itemNumber <= p.endItem
+    ) || ONET_2568_ENG_PARTS_SPEC[0]
+  );
+}
+
 export function getQuestionTypeLabel(type?: string, short = false): string {
   const key = (type || 'mc') as OnetQuestionType;
   const meta = QUESTION_TYPE_META[key];
@@ -725,7 +840,7 @@ export function createDefaultEssayParts(): EssayPartSpec[] {
 // - thai: 30 (29 mc + 1 subjective_essay [30.1=10pts, 30.2=20pts])
 // - math: 20 (15 mc + 4 numeric + 1 true_false)
 // - sci:  35 (31 mc + 1 ordering + 3 complex_mc)
-// - eng:  32 (31 mc + 1 ordering)
+// - eng:  32 (31 mc + 1 dropdown [6 sub-items])
 // ==========================================
 
 function makeThaiMcTemplates(): Array<Omit<OnetQuestionData, 'id' | 'examSetId' | 'subject' | 'type'>> {
@@ -1480,12 +1595,14 @@ export function createStarterQuestionForFormat(
   const cycleRound = Math.floor(indexWithinType / templatePool.length);
   const variationSuffix = cycleRound > 0 ? ` [แนวข้อสอบ O-NET ชุดที่ ${cycleRound + 1}]` : '';
 
+  const defaultMaxScore = examSetId === 'SET-REAL-2568' && subject === 'eng' ? 3.125 : 1;
+
   return {
     id: uid,
     subject,
     examSetId,
     type: 'mc',
-    maxScore: 1,
+    maxScore: defaultMaxScore,
     standard: tpl.standard,
     difficultyTarget: tpl.difficultyTarget,
     question: `${tpl.question}${variationSuffix}`,
@@ -1604,3 +1721,85 @@ export function buildStarterTeacherPracticeQuestions(
 
   return created;
 }
+
+export interface Eng2568InstructionItem {
+  key: string;
+  text: string;
+}
+
+export const DEFAULT_ENG_2568_Q10_INSTRUCTIONS: Eng2568InstructionItem[] = [
+  {
+    key: 'A',
+    text: 'Prepare the burgers, by mixing the beef mince with salt, pepper, onion and eggs.',
+  },
+  {
+    key: 'B',
+    text: 'Use hands or a burger mold to shape the meat mixture into flat burger patties.',
+  },
+  {
+    key: 'C',
+    text: 'Fry the burgers for 5-6 minutes on each side.',
+  },
+  {
+    key: 'D',
+    text: 'Make the burger sauce, by whisking together mayonnaise, ketchup, mustard and vinegar in a bowl.',
+  },
+  {
+    key: 'E',
+    text: 'Fill the buns with the burger, lettuce, cheese and tomato slides.',
+  },
+  {
+    key: 'F',
+    text: 'Toast the hamburger buns and spread burger sauce on the bottom.',
+  },
+];
+
+export const DEFAULT_ENG_2568_Q10_SEQUENCE = ['D', 'A', 'B', 'C', 'F', 'E'];
+
+export function buildEng2568Q10DropdownSpec(
+  instructions?: Eng2568InstructionItem[],
+  answerSeq?: string[]
+): {
+  instructionsTextBlock: string;
+  template: string;
+  blanks: QuestionBlankSpec[];
+} {
+  const normalizedInstructions =
+    Array.isArray(instructions) && instructions.length > 0
+      ? instructions
+          .map((item, idx) => ({
+            key: String(item.key || String.fromCharCode(65 + idx))
+              .trim()
+              .toUpperCase(),
+            text: String(item.text || '').trim(),
+          }))
+          .filter((item) => item.key && item.text)
+      : DEFAULT_ENG_2568_Q10_INSTRUCTIONS;
+
+  const letters = normalizedInstructions.map((item) => item.key);
+  const expected =
+    Array.isArray(answerSeq) && answerSeq.length === normalizedInstructions.length
+      ? answerSeq.map((k) => String(k || '').trim().toUpperCase())
+      : DEFAULT_ENG_2568_Q10_SEQUENCE.slice(0, normalizedInstructions.length);
+
+  const instructionsTextBlock = normalizedInstructions
+    .map((item) => `${item.key}. ${item.text}`)
+    .join('\n');
+
+  const templateLines = expected.map(
+    (_, idx) => `ข้อย่อย 10.${idx + 1} (Picture ${idx + 1} — ขั้นตอนที่ ${idx + 1}): [blank${idx + 1}]`
+  );
+
+  const blanks: QuestionBlankSpec[] = expected.map((correctKey, idx) => ({
+    id: `blank${idx + 1}`,
+    options: letters,
+    correct: correctKey,
+  }));
+
+  return {
+    instructionsTextBlock,
+    template: templateLines.join('\n'),
+    blanks,
+  };
+}
+

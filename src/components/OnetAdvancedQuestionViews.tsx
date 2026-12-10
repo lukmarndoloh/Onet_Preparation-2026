@@ -160,6 +160,9 @@ export function hasStudentAnsweredQuestion(q: OnetQuestionData, ans: any): boole
     if (q.type === 'subjective_essay') {
       return Object.values(ans).some((v) => String(v || '').trim().length > 0);
     }
+    if (q.type === 'dropdown' && Array.isArray(q.blanks) && q.blanks.length > 0) {
+      return q.blanks.every((b) => String(ans[b.id] ?? '').trim().length > 0);
+    }
     return Object.keys(ans).length > 0;
   }
   return false;
@@ -266,7 +269,7 @@ export function TrueFalseQuestionView({
   userAnswer: Record<string, boolean>;
   onChange: (val: Record<string, boolean>) => void;
 }) {
-  const items = question.trueFalseItems || [];
+  const items = Array.isArray(question.trueFalseItems) ? question.trueFalseItems : [];
 
   return (
     <div className="space-y-3">
@@ -275,15 +278,16 @@ export function TrueFalseQuestionView({
       </div>
       {items.map((item, idx) => {
         const current = userAnswer?.[item.id];
+        const statementText = String(item?.statement ?? '');
         return (
           <div
-            key={item.id}
+            key={item?.id || idx}
             className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
           >
             <div className="text-sm font-bold text-slate-900">
-              {items.length > 1 && !item.statement.trim().startsWith(`${idx + 1}`)
-                ? `${idx + 1}) ${item.statement}`
-                : item.statement}
+              {items.length > 1 && !statementText.trim().startsWith(`${idx + 1}`)
+                ? `${idx + 1}) ${statementText}`
+                : statementText}
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <button
@@ -331,15 +335,19 @@ export function OrderingQuestionView({
   userAnswer: string[] | undefined;
   onChange: (val: string[]) => void;
 }) {
+  const safeOrderItems = useMemo(
+    () => (Array.isArray(question.orderItems) ? question.orderItems.map((x) => String(x ?? '')).filter(Boolean) : []),
+    [question.orderItems]
+  );
+
   const initialShuffled = useMemo(() => {
-    const items = question.orderItems || [];
-    const orderIdx = deterministicShuffleIndices(question.instanceId || question.id, items.length);
-    return orderIdx.map((i) => items[i]);
-  }, [question.id, question.instanceId, question.orderItems]);
+    const orderIdx = deterministicShuffleIndices(question.instanceId || question.id, safeOrderItems.length);
+    return orderIdx.map((i) => safeOrderItems[i]);
+  }, [question.id, question.instanceId, safeOrderItems]);
 
   const currentList =
-    Array.isArray(userAnswer) && userAnswer.length === (question.orderItems || []).length
-      ? userAnswer
+    Array.isArray(userAnswer) && userAnswer.length === safeOrderItems.length
+      ? userAnswer.map((x) => String(x ?? ''))
       : initialShuffled;
 
   useEffect(() => {
@@ -364,9 +372,16 @@ export function OrderingQuestionView({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 bg-violet-50 border border-violet-200 px-3.5 py-2.5 rounded-xl text-xs text-violet-900">
-        <span className="font-bold">
-          กดปุ่มลูกศรขึ้น/ลง เพื่อจัดเรียงลำดับที่ 1 ถึง {currentList.length} ให้ถูกต้อง
-        </span>
+        <div className="space-y-0.5">
+          <div className="font-bold">
+            กดปุ่มลูกศรขึ้น/ลง เพื่อจัดเรียงลำดับที่ 1 ถึง {currentList.length} ให้ถูกต้อง
+          </div>
+          {Number(question.maxScore) > 1 && (
+            <div className="text-[11px] font-semibold text-violet-800">
+              เกณฑ์คะแนน: ข้อนี้คิดคะแนนรวมทั้งข้อ {question.maxScore} คะแนน (ไม่มีคะแนนย่อย — ต้องเรียงถูกครบทุกตำแหน่ง ผิดตำแหน่งเดียวได้ 0 คะแนน)
+            </div>
+          )}
+        </div>
         <button
           type="button"
           onClick={() => onChange(initialShuffled)}
@@ -380,7 +395,7 @@ export function OrderingQuestionView({
       <div className="space-y-2.5">
         {currentList.map((text, idx) => (
           <div
-            key={`${idx}-${text.slice(0, 12)}`}
+            key={`${idx}-${String(text).slice(0, 12)}`}
             className="p-3.5 rounded-2xl border-2 border-slate-200 bg-white flex items-center justify-between gap-3 shadow-xs"
           >
             <div className="flex items-center gap-3">
@@ -474,7 +489,16 @@ export function ComplexMcQuestionView({
                 <Check className="w-4 h-4" />
               </span>
               <span className="font-bold text-xs text-slate-500 shrink-0">({idx + 1})</span>
-              <span className="text-sm sm:text-base font-medium">{opt.text}</span>
+              <div className="space-y-2 flex-1">
+                {opt.text && <div className="text-sm sm:text-base font-medium">{opt.text}</div>}
+                {opt.image && (
+                  <img
+                    src={opt.image}
+                    alt={`ตัวเลือก ${idx + 1}`}
+                    className="max-h-36 rounded-xl border border-slate-200 bg-white p-1 object-contain"
+                  />
+                )}
+              </div>
             </button>
           );
         })}
@@ -601,9 +625,27 @@ export function OnetQuestionReviewDiff({
   if (question.type === 'ordering') {
     const expected = question.orderItems || [];
     const submitted: string[] = Array.isArray(userAnswer) ? userAnswer : [];
+    const extractCode = (s: string) => {
+      const m = String(s || '').trim().match(/^([A-Za-zก-ฮ0-9]+)\./);
+      return m ? m[1] : '';
+    };
+    const expectedCodes = expected.map(extractCode);
+    const submittedCodes = submitted.map(extractCode);
+    const hasLetterCodes = expectedCodes.length > 0 && expectedCodes.every(Boolean);
+
     return (
       <div className="space-y-2">
-        <div className="font-bold text-slate-700">เปรียบเทียบลำดับของคุณกับเฉลย:</div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="font-bold text-slate-700">เปรียบเทียบลำดับของคุณกับเฉลย:</div>
+          {hasLetterCodes && (
+            <div className="text-[11px] font-bold px-2.5 py-0.5 rounded-lg bg-violet-50 border border-violet-200 text-violet-800">
+              ลำดับที่ถูกต้อง: {expectedCodes.join(' - ')}
+              {submittedCodes.length === expected.length && submittedCodes.every(Boolean)
+                ? ` • คุณเรียง: ${submittedCodes.join(' - ')}`
+                : ''}
+            </div>
+          )}
+        </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
           <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
             <div className="font-bold text-slate-600">ลำดับที่คุณเรียง:</div>
@@ -644,6 +686,13 @@ export function OnetQuestionReviewDiff({
           return (
             <div key={opt.id} className="text-xs flex flex-wrap items-center gap-1.5">
               <span>({idx + 1}) {opt.text}</span>
+              {opt.image && (
+                <img
+                  src={opt.image}
+                  alt={`ตัวเลือก ${idx + 1}`}
+                  className="max-h-16 rounded-lg border border-slate-200 bg-white p-0.5 object-contain"
+                />
+              )}
               <span
                 className={`px-2 py-0.5 rounded font-bold ${
                   picked === opt.isCorrect

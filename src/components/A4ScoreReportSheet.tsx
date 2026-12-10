@@ -1,5 +1,9 @@
 import type { StudentGamificationProfile } from './LeaderboardAndGamification';
 import type { OverallStudentAdvice, SingleExamAdvice } from './StudentAdvisor';
+import {
+  formatOnetScoreDisplay,
+  isOnet2568EngScoringRule,
+} from '../utils/onet2568Spec';
 
 interface A4ScoreReportSheetProps {
   student: {
@@ -11,11 +15,13 @@ interface A4ScoreReportSheetProps {
   };
   latestResult?: {
     subject: string;
+    examSetId?: string;
     date: string;
     score: number;
     total: number;
     percentage: number;
     timeSpentSec: number;
+    details?: Array<{ questionId: string; isCorrect: boolean }>;
   };
   subjectName?: string;
   examSetTitle?: string;
@@ -127,13 +133,29 @@ export function A4ScoreReportSheet({
                 <div className="border border-slate-200 rounded-md p-2">
                   <div className="text-[10px] text-slate-500">คะแนนที่ได้</div>
                   <div className="text-base font-extrabold text-indigo-800">
-                    {latestResult.score}/{latestResult.total}
+                    {(() => {
+                      const use2Dec = isOnet2568EngScoringRule({
+                        subject: latestResult.subject,
+                        examSetId: latestResult.examSetId,
+                        totalQuestions: latestResult.details?.length,
+                        totalScore: latestResult.total,
+                      });
+                      const dp = use2Dec ? 2 : 0;
+                      return `${formatOnetScoreDisplay(latestResult.score, dp)}/${formatOnetScoreDisplay(latestResult.total, dp)}`;
+                    })()}
                   </div>
                 </div>
                 <div className="border border-slate-200 rounded-md p-2">
                   <div className="text-[10px] text-slate-500">คิดเป็นร้อยละ</div>
                   <div className="text-base font-extrabold text-slate-900">
-                    {latestResult.percentage}%
+                    {isOnet2568EngScoringRule({
+                      subject: latestResult.subject,
+                      examSetId: latestResult.examSetId,
+                      totalQuestions: latestResult.details?.length,
+                      totalScore: latestResult.total,
+                    })
+                      ? `${latestResult.percentage.toFixed(2)}%`
+                      : `${latestResult.percentage}%`}
                   </div>
                 </div>
                 <div className="border border-slate-200 rounded-md p-2">

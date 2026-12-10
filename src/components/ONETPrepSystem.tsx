@@ -13,10 +13,13 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
   ResponsiveContainer, LineChart, Line
 } from 'recharts';
+import type { StudioQuestionItem } from './ExamSearchAndGeneratorTab';
 import {
-  ExamSearchAndGeneratorTab,
-  StudioQuestionItem,
-} from './ExamSearchAndGeneratorTab';
+  CustomExamBuilderTab,
+  type SaveCustomExamPayload,
+} from './CustomExamBuilderTab';
+import { BlueprintGeneratorPanel } from './BlueprintGeneratorPanel';
+import { ExamStructureAnalysisTab } from './ExamStructureAnalysisTab';
 import { A4ScoreReportSheet } from './A4ScoreReportSheet';
 import {
   LeaderboardPanel,
@@ -39,13 +42,24 @@ import {
 import {
   buildMissingOnetQuestionsForYear,
   buildStarterTeacherPracticeQuestions,
+  formatOnetScoreDisplay,
+  getOnet2568EngPartForItem,
   getOnetOfficialSpecForYear,
   getQuestionTypeLabel,
   getSubjectOfficialQuestionCount,
+  isOnet2568EngScoringRule,
+  MAX_CUSTOM_EXAM_QUESTIONS,
+  ONET_2568_BLUEPRINT_SPEC,
+  ONET_2568_ENG_DURATION_MINUTES,
+  ONET_2568_ENG_PARTS_SPEC,
+  ONET_2568_ENG_POINTS_PER_ITEM,
+  ONET_2568_ENG_TOTAL_SCORE,
+  ONET_EXAM_DURATION_MINUTES,
   ONET_EXAM_DURATION_SECONDS,
   PRACTICE_EXAM_DURATION_MINUTES,
   PRACTICE_EXAM_DURATION_SECONDS,
   PRACTICE_EXAM_QUESTION_COUNT,
+  PRE_ONET_2569_SPEC,
   type OnetQuestionData,
 } from '../utils/onet2568Spec';
 import {
@@ -58,6 +72,10 @@ import {
   SubjectiveEssayQuestionView,
   TrueFalseQuestionView,
 } from './OnetAdvancedQuestionViews';
+import {
+  ENGLISH_2568_CUSTOM_QUESTIONS,
+  ENGLISH_2568_REAL_SET_ID,
+} from '../data/english2568CustomExam';
 
 // ==========================================
 // 1. TYPES, INITIAL DATA & O-NET M.3 TEST BLUEPRINT
@@ -84,8 +102,10 @@ interface ExamSetItem {
   id: string;
   category: string;
   year: string;
+  subject?: string;
   title: string;
   description?: string;
+  hiddenFromStudent?: boolean;
 }
 
 interface StudentItem {
@@ -121,7 +141,8 @@ interface ExamResult {
 
 interface BlueprintGuide {
   title: string;
-  standards: { code: string; desc: string }[];
+  onet2568Standards: { code: string; desc: string }[];
+  preOnet2569Standards: { code: string; desc: string }[];
   formulas: string[];
 }
 
@@ -157,69 +178,101 @@ const BLUEPRINT_STANDARDS_MATRIX = [
   { id: 'BP-E3', subject: 'eng', strand: 'สาระที่ 1-2 โครงสร้างและคำศัพท์', standard: 'ต 1.3 / ต 2.2 ม.3/1 (Grammar, Tenses & Vocabulary)', targetWeightPercent: 40 },
 ];
 
-const BLUEPRINT_GUIDES: Record<string, BlueprintGuide> = {
+const BLUEPRINT_GUIDES: Record<'math' | 'sci' | 'thai' | 'eng', BlueprintGuide> = {
   math: {
-    title: 'สรุปสาระสำคัญและตัวชี้วัด O-NET คณิตศาสตร์ ม.3 (ปี 66–68)',
-    standards: [
-      { code: 'ค 1.1 ม.3/1', desc: 'เข้าใจและใช้สมบัติของเลขยกกำลังที่มีเลขชี้กำลังเป็นจำนวนเต็มในการแก้ปัญหา' },
-      { code: 'ค 1.2 ม.3/1-2', desc: 'เข้าใจและใช้การแยกตัวประกอบของพหุนาม และฟังก์ชันกำลังสอง' },
-      { code: 'ค 1.3 ม.3/1-3', desc: 'อสมการเชิงเส้นตัวแปรเดียว สมการกำลังสองตัวแปรเดียว และระบบสมการเชิงเส้นสองตัวแปร' },
-      { code: 'ค 2.1 ม.3/1-2', desc: 'ประยุกต์ใช้ความรู้เรื่องพื้นที่ผิวและปริมาตรของพีระมิด กรวย และทรงกลม' },
-      { code: 'ค 2.2 ม.3/1-3', desc: 'สมบัติของรูปสามเหลี่ยมที่คล้ายกัน อัตราส่วนตรีโกณมิติ และทฤษฎีบทเกี่ยวกับวงกลม' },
-      { code: 'ค 3.1-3.2 ม.3/1', desc: 'สถิติ (แผนภาพกล่อง) และความน่าจะเป็นของเหตุการณ์' },
+    title: 'กลุ่มสาระการเรียนรู้คณิตศาสตร์ ม.3',
+    onet2568Standards: [
+      { code: 'ค 1.1–1.2 ม.3', desc: 'เลขยกกำลัง การแยกตัวประกอบพหุนาม และกราฟฟังก์ชันกำลังสอง (พาราโบลา)' },
+      { code: 'ค 1.3 ม.3/1-3', desc: 'อสมการเชิงเส้นตัวแปรเดียว สมการกำลังสอง และระบบสมการเชิงเส้นสองตัวแปร (ออกทั้งปรนัยและระบายตัวเลข)' },
+      { code: 'ค 2.1–2.2 ม.3', desc: 'พื้นที่ผิวและปริมาตร (พีระมิด กรวย ทรงกลม) ความคล้าย อัตราส่วนตรีโกณมิติ และทฤษฎีบทวงกลม' },
+      { code: 'ค 3.1–3.2 ม.3', desc: 'การแปลความหมายแผนภาพกล่อง (Box Plot) และความน่าจะเป็น (รวมข้อสอบถูก-ผิด 1 ข้อ)' },
+    ],
+    preOnet2569Standards: [
+      { code: 'ค 1.1–1.3 ม.3', desc: 'โจทย์ประยุกต์เลขยกกำลัง ระบบสมการ อสมการ และฟังก์ชันกำลังสองในสถานการณ์จริง' },
+      { code: 'ค 2.1–2.2 ม.3', desc: 'ประยุกต์พื้นที่ผิว-ปริมาตร ตรีโกณมิติ และสมบัติวงกลมผ่านรูปแบบเติมคำและจับคู่สัมพันธ์' },
+      { code: 'ค 3.1–3.2 ม.3', desc: 'วิเคราะห์ข้อมูลเชิงสถิติ แผนภาพกล่อง และความน่าจะเป็นเชิงซ้อนสำหรับเตรียมความพร้อมสนามสอบ 2569' },
     ],
     formulas: [
       'ปริมาตรพีระมิด/กรวย = (1/3) × พื้นที่ฐาน × สูง',
       'ปริมาตรทรงกลม = (4/3)πr³ | พื้นที่ผิวทรงกลม = 4πr²',
-      'ตรีโกณมิติ: sin = ข้าม/ฉาก, cos = ชิด/ฉาก, tan = ข้าม/ฉิด',
-      'สูตรสมการกำลังสอง ax² + bx + c = 0 : x = [-b ± √(b² - 4ac)] / 2a'
-    ]
+      'ตรีโกณมิติ: sin = ข้าม/ฉาก, cos = ชิด/ฉาก, tan = ข้าม/ชิด',
+      'สูตรสมการกำลังสอง ax² + bx + c = 0 : x = [-b ± √(b² - 4ac)] / 2a',
+    ],
   },
   sci: {
-    title: 'สรุปสาระสำคัญและตัวชี้วัด O-NET วิทยาศาสตร์ ม.3 (ปี 66–68)',
-    standards: [
-      { code: 'ว 1.1 - 1.3 ม.3', desc: 'ระบบนิเวศ การถ่ายทอดพลังงาน พันธุกรรม การแบ่งเซลล์แบบไมโทซิสและไมโอซิส' },
-      { code: 'ว 2.1 ม.3/1-4', desc: 'สมบัติของวัสดุ พอลิเมอร์ เซรามิก วัสดุผสม และปฏิกิริยาเคมีในชีวิตประจำวัน' },
-      { code: 'ว 2.2 - 2.3 ม.3', desc: 'แรงและการเคลื่อนที่ คลื่น แสง เลนส์ วงจรไฟฟ้า กำลังไฟฟ้า และพลังงานไฟฟ้า' },
-      { code: 'ว 3.1 - 3.2 ม.3', desc: 'ระบบสุริยะ ปฏิสัมพันธ์ในระบบสุริยะ ปรากฏการณ์น้ำขึ้นน้ำลง และเทคโนโลยีอวกาศ' },
+    title: 'กลุ่มสาระการเรียนรู้วิทยาศาสตร์และเทคโนโลยี ม.3',
+    onet2568Standards: [
+      { code: 'ว 1.1–1.3 ม.3', desc: 'ระบบนิเวศ โซ่อาหาร กฎ 10% พันธุศาสตร์เมนเดล และการแบ่งเซลล์ไมโทซิส/ไมโอซิส' },
+      { code: 'ว 2.1–2.3 ม.3', desc: 'วัสดุพอลิเมอร์-เซรามิก ปฏิกิริยาเคมี แรง คลื่น แสง เลนส์ วงจรไฟฟ้า และกำลังไฟฟ้า' },
+      { code: 'ว 3.1–3.2 ม.3', desc: 'ระบบสุริยะ ฤดูกาล ข้างขึ้นข้างแรม น้ำขึ้นน้ำลง และเทคโนโลยีอวกาศ' },
+      { code: 'ว 4.2 ม.3/1', desc: 'วิทยาการคำนวณ อัลกอริทึม และเหตุผลเชิงตรรกะ (มีข้อสอบเรียงลำดับและเลือกตอบเชิงซ้อนในข้อสอบปี 68)' },
+    ],
+    preOnet2569Standards: [
+      { code: 'ว 1.1–1.3 ม.3', desc: 'วิเคราะห์ความสัมพันธ์ในระบบนิเวศและโจทย์ถ่ายทอดลักษณะทางพันธุกรรมเชิงซ้อน' },
+      { code: 'ว 2.1–2.3 ม.3', desc: 'ทดลองเสมือนเรื่องไฟฟ้าในบ้าน พลังงานไฟฟ้า กฎของโอห์ม และการหักเหของแสงผ่านเลนส์' },
+      { code: 'ว 3.1 & ว 4.2 ม.3', desc: 'ปรากฏการณ์ทางดาราศาสตร์ น้ำขึ้น-น้ำลง และการออกแบบขั้นตอนวิธี (Algorithm) เชิงตรรกะ' },
     ],
     formulas: [
       'กฎของโอห์ม: V = IR | กำลังไฟฟ้า: P = VI = I²R',
       'พลังงานไฟฟ้า (หน่วย/ยูนิต) = [กำลังไฟฟ้า (วัตต์) × ชั่วโมง] / 1000',
       'อัตราเร็วคลื่น: v = fλ (ความถี่ × ความยาวคลื่น)',
-      'การถ่ายทอดพลังงานในโซ่อาหาร: กฎ 10% (ส่งต่อพลังงานไปลำดับถัดไปเพียง 10%)'
-    ]
+      'การถ่ายทอดพลังงานในโซ่อาหาร: กฎ 10% (ส่งต่อพลังงานไปลำดับถัดไปเพียง 10%)',
+    ],
   },
   thai: {
-    title: 'สรุปสาระสำคัญและตัวชี้วัด O-NET ภาษาไทย ม.3 (ปี 66–68)',
-    standards: [
-      { code: 'ท 1.1 ม.3/1-5', desc: 'การอ่านจับใจความสำคัญ การตีความ วิเคราะห์เจตนาและข้อเท็จจริงกับข้อคิดเห็น' },
-      { code: 'ท 2.1 ม.3/1-5', desc: 'การเขียนเรียงความ ย่อความ เขียนอธิบาย ชี้แจง แสดงความคิดเห็นและโต้แย้ง' },
-      { code: 'ท 3.1 ม.3/1-3', desc: 'การพูดสรุปใจความ พูดวิเคราะห์วิจารณ์จากการฟังและการดู' },
-      { code: 'ท 4.1 ม.3/1-5', desc: 'คำภาษาต่างประเทศในภาษาไทย คำสมาส คำสนธิ ประโยคซับซ้อน และระดับภาษา' },
-      { code: 'ท 5.1 ม.3/1-4', desc: 'การวิเคราะห์คุณค่าวรรณคดีและวรรณกรรม โวหารภาพพจน์ และข้อคิดนำไปประยุกต์ใช้' },
+    title: 'กลุ่มสาระการเรียนรู้ภาษาไทย ม.3',
+    onet2568Standards: [
+      { code: 'ท 1.1 ม.3/3,5', desc: 'การอ่านจับใจความ แยกข้อเท็จจริง-ข้อคิดเห็น และตีความเจตนาผู้เขียน (ข้อ 1–29)' },
+      { code: 'ท 2.1 ม.3/4,7', desc: 'อัตนัย 30 คะแนน: ข้อ 30.1 เขียนย่อความ (10 คะแนน) และข้อ 30.2 แสดงความคิดเห็น (20 คะแนน)' },
+      { code: 'ท 4.1 ม.3/1-5', desc: 'คำยืมภาษาต่างประเทศ คำสมาส-สนธิ ประโยคซับซ้อน และการใช้ระดับภาษาให้ถูกต้อง' },
+      { code: 'ท 5.1 ม.3/1-4', desc: 'โวหารภาพพจน์ รสวรรณคดี และการวิเคราะห์คุณค่าวรรณคดีและวรรณกรรม' },
+    ],
+    preOnet2569Standards: [
+      { code: 'ท 1.1 & ท 3.1 ม.3', desc: 'การอ่านวิเคราะห์สื่อหลากหลายรูปแบบ จับใจความสำคัญ และการประเมินความน่าเชื่อถือสาร' },
+      { code: 'ท 2.1 ม.3/4,7', desc: 'ฝึกเขียนย่อความและแสดงความคิดเห็นเชิงเหตุผลตามเกณฑ์การให้คะแนน สทศ. (ข้อ 30.1 + 30.2)' },
+      { code: 'ท 4.1 & ท 5.1 ม.3', desc: 'จำแนกคำสมาส-สนธิ คำยืม ระดับภาษา และวิเคราะห์ภาพพจน์ผ่านรูปแบบลากวางจับคู่และเติมคำ' },
     ],
     formulas: [
       'คำสมาส: บาลี+สันสกฤต ชนกัน ไม่แทรกสระ อ่านออกเสียงพยางค์ท้ายคำหน้า',
       'คำสนธิ: การกลมกลืนเสียง (สระสนธิ, พยัญชนะสนธิ, นิคหิตสนธิ)',
-      'โวหารภาพพจน์: อุปมา (เหมือน/ดุจ), อุปลักษณ์ (เป็น/คือ), บุคลาธิษฐาน (สิ่งไม่มีชีวิตทำกิริยาคน), อติพจน์ (กล่าวเกินจริง)'
-    ]
+      'โวหารภาพพจน์: อุปมา (เหมือน/ดุจ), อุปลักษณ์ (เป็น/คือ), บุคลาธิษฐาน (สิ่งไม่มีชีวิตทำกิริยาคน), อติพจน์ (กล่าวเกินจริง)',
+    ],
   },
   eng: {
-    title: 'สรุปสาระสำคัญและตัวชี้วัด O-NET ภาษาอังกฤษ ม.3 (ปี 66–68)',
-    standards: [
-      { code: 'ต 1.1 ม.3/1-4', desc: 'ปฏิบัติตามคำขอร้อง คำแนะนำ ตีความและถ่ายโอนข้อมูลจากสื่อที่ไม่ใช่ความเรียง (ป้าย/กราฟ)' },
-      { code: 'ต 1.2 ม.3/1-5', desc: 'สนทนาแลกเปลี่ยนข้อมูลในสถานการณ์ต่างๆ (Situational Dialogues) อย่างเหมาะสมตามวัฒนธรรม' },
-      { code: 'ต 1.3 ม.3/1-3', desc: 'เขียนและพูดนำเสนอข้อมูลเกี่ยวกับตนเอง กิจวัตร ประสบการณ์ และแสดงความคิดเห็นพร้อมเหตุผล' },
-      { code: 'ต 2.1 - 2.2 ม.3', desc: 'เปรียบเทียบความเหมือนและความแตกต่างระหว่างโครงสร้างประโยค ภาษา และวัฒนธรรมเจ้าของภาษา' },
+    title: 'กลุ่มสาระการเรียนรู้ภาษาต่างประเทศ (ภาษาอังกฤษ) ม.3',
+    onet2568Standards: [
+      {
+        code: 'โครงสร้างคะแนนหลัก (ปี 2568)',
+        desc: '32 ข้อ • เวลา 90 นาที • คะแนนเต็ม 100.00 (ข้อละ 3.125 คะแนนเท่ากันทุกข้อ ไม่มีติดลบ • รายงานผลทศนิยม 2 ตำแหน่ง)',
+      },
+      {
+        code: 'Part 1: Listening & Speaking (ต 1.2 ม.3/1)',
+        desc: 'ข้อที่ 1–9 (9 ข้อ = 28.125 คะแนน): Situational Dialogues และการเลือกใช้สำนวนในบริบท',
+      },
+      {
+        code: 'Part 2: Reading (ต 1.1 ม.3/3-4)',
+        desc: 'ข้อที่ 10–23 (14 ข้อ = 43.75 คะแนน): ข้อ 10 เลือกเติมคำ (Dropdown 6 ข้อย่อย 10.1–10.6) เรื่อง How to Make Beef Burger (3.125 คะแนนเต็มเมื่อเลือก D-A-B-C-F-E ถูกครบทุกข้อย่อย ผิดแม้แต่ข้อย่อยเดียวได้ 0), ข้อ 11 บรรยายภาพ และข้อ 12–23 บทความข่าว/สารคดี',
+      },
+      {
+        code: 'Part 3: Writing (ต 1.3 & ต 2.2 ม.3)',
+        desc: 'ข้อที่ 24–32 (9 ข้อ = 28.125 คะแนน): Cloze Test จากแผนภูมิ (Charts), Tenses, Relative Clauses และ Connectors',
+      },
+      {
+        code: 'สัดส่วนตาม Test Blueprint (ปี 2568)',
+        desc: 'ปรนัย 4 ตัวเลือก 31 ข้อ × 3.125 = 96.875 คะแนน • เลือกเติมคำ Dropdown (6 ข้อย่อย) 1 ข้อ × 3.125 = 3.125 คะแนน',
+      },
+    ],
+    preOnet2569Standards: [
+      { code: 'ต 1.1–1.2 ม.3', desc: 'Situational Dialogues, Signs & Notices, และการตีความแผนภูมิ/บทความข่าวสารในชีวิตประจำวัน' },
+      { code: 'ต 1.3 & ต 2.1-2.2', desc: 'Grammar & Writing (If-Clause, Passive Voice, Tenses, Ordering) เพื่อเตรียมสอบ O-NET ปี 2569' },
     ],
     formulas: [
-      'If-Clause Type 1 (เป็นไปได้): If + Present Simple, S + will + V.inf',
-      'If-Clause Type 2 (สมมติตรงข้ามปัจจุบัน): If + Past Simple (were), S + would + V.inf',
-      'Passive Voice (ถูกกระทำ): S + Verb to be + V.3',
-      'Present Perfect: S + has/have + V.3 (ใช้กับ since / for / already / yet)'
-    ]
-  }
+      'สูตรคำนวณคะแนน O-NET อังกฤษ 2568 = จำนวนข้อที่ทำถูกทั้งหมด × 3.125 (เต็ม 100.00 คะแนน รายงานทศนิยม 2 ตำแหน่ง)',
+      'เงื่อนไขพิเศษข้อ 10 (Dropdown 6 ข้อย่อย): ต้องเลือก D - A - B - C - F - E ถูกครบทั้ง 6 ข้อย่อย = 3.125 คะแนน (ผิดข้อย่อยเดียว = 0 คะแนน)',
+      'If-Clause Type 1 (เป็นไปได้): If + Present Simple, S + will + V.inf | Type 2: If + Past Simple (were), S + would + V.inf',
+      'Passive Voice (ถูกกระทำ): S + Verb to be + V.3 | Present Perfect: S + has/have + V.3 (since / for)',
+    ],
+  },
 };
 
 // ชุดข้อสอบ (Exam Sets) เริ่มต้นในฐานข้อมูล: ชุดฝึกฝน (ครูสร้าง), ข้อสอบจริง O-NET ปี 2566–2568 และ Pre O-NET ปี 2569
@@ -236,7 +289,7 @@ const INITIAL_EXAM_SETS: ExamSetItem[] = [
     category: 'real_onet',
     year: '2568',
     title: 'ข้อสอบจริง O-NET ปีการศึกษา 2568 (สทศ.)',
-    description: 'โครงสร้างจริง สทศ. ปี 2568: ไทย 30 ข้อ • คณิต 20 ข้อ • วิทย์ 35 ข้อ • อังกฤษ 32 ข้อ (จับเวลาวิชาละ 1 ชั่วโมง)',
+    description: 'โครงสร้างจริง สทศ. ปี 2568: ไทย 30 ข้อ (60 นาที) • คณิต 20 ข้อ (60 นาที) • วิทย์ 35 ข้อ (60 นาที) • อังกฤษ 32 ข้อ (90 นาที • เต็ม 100 คะแนน • ข้อละ 3.125 คะแนน)',
   },
   {
     id: 'SET-REAL-2567',
@@ -679,10 +732,15 @@ const BASE_INITIAL_QUESTIONS: QuestionItem[] = [
   },
 ];
 
-// เติมชุดข้อสอบจริง O-NET ปี 2568, 2567, 2566 และ Pre O-NET ปี 2569 ให้ครบตามจำนวนข้อจริง (ไทย 30, คณิต 20, วิทย์ 35, อังกฤษ 32)
-const QUESTIONS_WITH_2568: QuestionItem[] = [
+// เติมชุดข้อสอบจริง O-NET ปี 2568 (รวมอังกฤษ 32 ข้อจาก JSON), 2567, 2566 และ Pre O-NET ปี 2569 ให้ครบตามจำนวนข้อจริง
+const BASE_WITH_REAL_JSON: QuestionItem[] = [
   ...BASE_INITIAL_QUESTIONS,
-  ...buildMissingOnetQuestionsForYear(BASE_INITIAL_QUESTIONS, 'SET-REAL-2568', '2568'),
+  ...ENGLISH_2568_CUSTOM_QUESTIONS,
+];
+
+const QUESTIONS_WITH_2568: QuestionItem[] = [
+  ...BASE_WITH_REAL_JSON,
+  ...buildMissingOnetQuestionsForYear(BASE_WITH_REAL_JSON, 'SET-REAL-2568', '2568'),
 ];
 
 const QUESTIONS_WITH_2567: QuestionItem[] = [
@@ -897,6 +955,9 @@ const getExamCategoryMeta = (category: string) => {
   if (category === 'practice') {
     return { label: 'ชุดฝึกฝน (ครูสร้าง)', badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200' };
   }
+  if (category === 'custom') {
+    return { label: 'ครูสร้างเอง (JSON/รูปภาพ)', badgeClass: 'bg-violet-100 text-violet-800 border-violet-200' };
+  }
   return { label: 'คลังข้อสอบตามตัวชี้วัด', badgeClass: 'bg-indigo-100 text-indigo-700 border-indigo-200' };
 };
 
@@ -915,10 +976,20 @@ const DragDropQuestionView = ({
 }) => {
   const [selectedLeft, setSelectedLeft] = useState<string | null>(null);
   const [draggedRight, setDraggedRight] = useState<string | null>(null);
-  const pairs = question.pairs || [];
+  const pairs = useMemo(
+    () =>
+      (Array.isArray(question.pairs) ? question.pairs : [])
+        .filter((p) => p && (p.left !== undefined || p.right !== undefined))
+        .map((p, idx) => ({
+          id: String(p.id || `pair_${idx}`),
+          left: String(p.left ?? ''),
+          right: String(p.right ?? ''),
+        })),
+    [question.pairs]
+  );
 
   const shuffledRightItems = useMemo(() => {
-    const items = pairs.map(p => p.right);
+    const items = pairs.map((p) => p.right);
     return [...items].sort((a, b) => (a.length % 3) - (b.length % 3) || a.localeCompare(b));
   }, [pairs]);
 
@@ -1062,39 +1133,47 @@ const DropdownQuestionView = ({
 }) => {
   const parts = (question.template || '').split(/(\[blank\d+\])/g);
   const blanks = question.blanks || [];
+  const isEng68MultiSubItem = blanks.length === 6 && Number(question.maxScore) === 3.125;
 
   return (
-    <div className="bg-slate-50 border border-slate-200 rounded-2xl p-5 md:p-6 leading-loose text-base md:text-lg text-slate-800">
-      {parts.map((part, idx) => {
-        const match = part.match(/^\[(blank\d+)\]$/);
-        if (match) {
-          const blankId = match[1];
-          const blankObj = blanks.find(b => b.id === blankId);
-          if (!blankObj) return null;
+    <div className="space-y-3">
+      {isEng68MultiSubItem && (
+        <div className="text-xs font-bold text-orange-900 bg-orange-50 border border-orange-200 px-3.5 py-2.5 rounded-xl">
+          เลือกตัวอักษร A–F จากช่อง Dropdown ให้ตรงกับรูปภาพทั้ง 6 ข้อย่อย (10.1–10.6) — ต้องเลือกถูกต้องครบทั้ง 6 ข้อย่อยจึงจะได้ 3.125 คะแนน (ผิดแม้แต่ข้อย่อยเดียวได้ 0 คะแนน)
+        </div>
+      )}
+      <div className="bg-slate-50 border border-slate-200 rounded-2xl p-5 md:p-6 leading-loose text-base md:text-lg text-slate-800 whitespace-pre-line">
+        {parts.map((part, idx) => {
+          const match = part.match(/^\[(blank\d+)\]$/);
+          if (match) {
+            const blankId = match[1];
+            const blankObj = blanks.find(b => b.id === blankId);
+            if (!blankObj) return null;
 
-          const currentVal = userAnswer[blankId] || '';
+            const currentVal = userAnswer[blankId] || '';
 
-          return (
-            <span key={idx} className="inline-block mx-1.5 my-1 align-middle">
-              <select
-                value={currentVal}
-                onChange={(e) => onChange({ ...userAnswer, [blankId]: e.target.value })}
-                className={`px-3 py-1.5 rounded-xl border-2 text-sm md:text-base font-semibold transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
-                  currentVal
-                    ? 'bg-indigo-50 border-indigo-500 text-indigo-800'
-                    : 'bg-white border-slate-300 text-slate-600 hover:border-indigo-400'
-                }`}
-              >
-                <option value="">-- เลือกคำตอบ --</option>
-                {blankObj.options.map((opt, oIdx) => (
-                  <option key={oIdx} value={opt}>{opt}</option>
-                ))}
-              </select>
-            </span>
-          );
-        }
-        return <span key={idx}>{part}</span>;
-      })}
+            return (
+              <span key={idx} className="inline-block mx-1.5 my-1 align-middle max-w-full">
+                <select
+                  value={currentVal}
+                  onChange={(e) => onChange({ ...userAnswer, [blankId]: e.target.value })}
+                  className={`max-w-full px-3 py-1.5 rounded-xl border-2 text-sm md:text-base font-semibold transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+                    currentVal
+                      ? 'bg-indigo-50 border-indigo-500 text-indigo-800'
+                      : 'bg-white border-slate-300 text-slate-600 hover:border-indigo-400'
+                  }`}
+                >
+                  <option value="">-- เลือกคำตอบ --</option>
+                  {(Array.isArray(blankObj.options) ? blankObj.options : []).map((opt, oIdx) => (
+                    <option key={oIdx} value={String(opt ?? '')}>{String(opt ?? '')}</option>
+                  ))}
+                </select>
+              </span>
+            );
+          }
+          return <span key={idx}>{part}</span>;
+        })}
+      </div>
     </div>
   );
 };
@@ -1109,7 +1188,16 @@ const STORAGE_KEYS = {
   QUESTIONS: 'onet_m3_questions_v2',
   RESULTS: 'onet_m3_results_v2',
   INITIALIZED: 'onet_m3_initialized_v3',
+  EXPLICIT_EMPTY: 'onet_m3_explicit_empty_v1',
 };
+
+function isExplicitEmpty(): boolean {
+  try {
+    return localStorage.getItem(STORAGE_KEYS.EXPLICIT_EMPTY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 function isLocalDbInitialized(): boolean {
   try {
@@ -1125,21 +1213,138 @@ function isLocalDbInitialized(): boolean {
   }
 }
 
-const LEGACY_REMOVED_SET_IDS = new Set(['SET-PRE-1', 'SET-PRE-2', 'SET-BANK']);
+const LEGACY_REMOVED_SET_IDS = new Set(['SET-PRE-1', 'SET-PRE-2', 'SET-BANK', 'SET-CUSTOM-ENG68']);
+const LEGACY_REAL_SET_MAP: Record<string, string> = {
+  'SET-PRE-1': 'SET-PRE-2569',
+  'SET-PRE-2': 'SET-PRE-2569',
+  'SET-BANK': 'SET-PRE-2569',
+  'SET-REAL-1': 'SET-REAL-2568',
+  'SET-REAL': 'SET-REAL-2568',
+  'SET-PRACTICE': 'SET-TEACHER-PRACTICE',
+  'SET-CUSTOM-ENG68': ENGLISH_2568_REAL_SET_ID,
+};
 
-function ensureCoreExamSets(rawSets: ExamSetItem[]): ExamSetItem[] {
-  if (!Array.isArray(rawSets) || rawSets.length === 0) return [];
-  const legacyRemoved = rawSets.filter((s) => !LEGACY_REMOVED_SET_IDS.has(s.id));
-  const existingIds = new Set(legacyRemoved.map((s) => s.id));
-  const missingCore = INITIAL_EXAM_SETS.filter((s) => !existingIds.has(s.id));
-  return [...legacyRemoved, ...missingCore];
+function normalizeSubjectId(raw?: string): string {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'math' || s.includes('คณิต')) return 'math';
+  if (s === 'sci' || s === 'science' || s.includes('วิทย')) return 'sci';
+  if (s === 'thai' || s.includes('ไทย')) return 'thai';
+  if (s === 'eng' || s === 'english' || s.includes('อังกฤษ')) return 'eng';
+  return s || 'math';
 }
 
-function ensureCoreQuestions(rawQuestions: QuestionItem[]): QuestionItem[] {
-  if (!Array.isArray(rawQuestions) || rawQuestions.length === 0) return [];
-  let working: QuestionItem[] = rawQuestions.map((q) =>
-    LEGACY_REMOVED_SET_IDS.has(q.examSetId) ? { ...q, examSetId: 'SET-PRE-2569' } : q
+function normalizeExamSetId(raw?: string): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return 'SET-PRE-2569';
+  return LEGACY_REAL_SET_MAP[trimmed] || trimmed;
+}
+
+function ensureCoreExamSets(rawSets: ExamSetItem[], seedIfEmpty = false): ExamSetItem[] {
+  if (!Array.isArray(rawSets) || rawSets.length === 0) {
+    return seedIfEmpty ? [...INITIAL_EXAM_SETS] : [];
+  }
+  const normalized = rawSets
+    .filter((s) => s && s.id)
+    .map((s) => {
+      const id = String(s.id).trim();
+      const year = String(s.year || '').trim() || '2568';
+      const rawCat = String(s.category || '').trim() || 'real_onet';
+      // ข้อสอบที่ครูสร้างด้วย JSON ถือเป็นข้อสอบ O-NET จริง (หรือ Pre O-NET ปี 69) โดยอัตโนมัติ
+      const category =
+        rawCat === 'custom' && id !== 'SET-TEACHER-PRACTICE'
+          ? year === '2569'
+            ? 'pre_onet'
+            : 'real_onet'
+          : rawCat;
+      return {
+        ...s,
+        id,
+        category,
+        year,
+        title: String(s.title || s.id),
+        hiddenFromStudent: Boolean(s.hiddenFromStudent),
+      };
+    })
+    .filter((s) => !LEGACY_REMOVED_SET_IDS.has(s.id));
+  const existingIds = new Set(normalized.map((s) => s.id));
+  const missingCore = INITIAL_EXAM_SETS.filter((s) => !existingIds.has(s.id));
+  return [...normalized, ...missingCore];
+}
+
+function ensureCoreQuestions(rawQuestions: QuestionItem[], seedIfEmpty = false): QuestionItem[] {
+  if (!Array.isArray(rawQuestions) || rawQuestions.length === 0) {
+    return seedIfEmpty ? [...INITIAL_QUESTIONS] : [];
+  }
+  let working: QuestionItem[] = rawQuestions
+    .filter((q) => q && q.id)
+    .map((q) => ({
+      ...q,
+      id: String(q.id).trim(),
+      subject: normalizeSubjectId(q.subject),
+      examSetId: normalizeExamSetId(q.examSetId),
+      type: String(q.type || 'mc').trim() || 'mc',
+      standard: String(q.standard || 'มาตรฐาน O-NET ม.3'),
+      question: String(q.question || ''),
+      explanation: String(q.explanation || ''),
+    }));
+
+  // ย้ายข้อสอบอังกฤษ 2568 จาก JSON เข้าชุด O-NET จริง 2568 (SET-REAL-2568) และล้างข้อสอบจำลองเดิมเฉพาะวิชาอังกฤษปี 2568 (ยังคงรูปภาพที่ครูอัปโหลดไว้ครบ)
+  const hasEng68CustomInReal = working.some(
+    (q) => q.examSetId === ENGLISH_2568_REAL_SET_ID && q.id.startsWith('Q-CUSTOM-ENG68-')
   );
+  const hasTeacherCustomEng68 = working.some(
+    (q) =>
+      q.examSetId === ENGLISH_2568_REAL_SET_ID &&
+      q.subject === 'eng' &&
+      (q.id.startsWith('Q-CUSTOM-') || q.id.startsWith('Q-AI-') || q.id.startsWith('Q-JSON-'))
+  );
+
+  if (hasEng68CustomInReal) {
+    working = working.filter(
+      (q) =>
+        !(
+          q.examSetId === ENGLISH_2568_REAL_SET_ID &&
+          q.subject === 'eng' &&
+          q.id.startsWith('ONET-2568-')
+        )
+    );
+    // อัปเกรดข้อที่ 10 (Beef Burger) ในแคชเดิมจาก ordering เป็น dropdown (6 ข้อย่อย) โดยรักษาข้อมูลรูปภาพที่ครูอัปโหลดไว้
+    const canonicalQ10 = ENGLISH_2568_CUSTOM_QUESTIONS.find((item) => item.itemNumber === 10);
+    if (canonicalQ10) {
+      working = working.map((q) => {
+        if (
+          (q.id === 'Q-CUSTOM-ENG68-10' ||
+            (q.examSetId === ENGLISH_2568_REAL_SET_ID &&
+              q.subject === 'eng' &&
+              q.itemNumber === 10)) &&
+          q.type === 'ordering'
+        ) {
+          return {
+            ...q,
+            type: 'dropdown',
+            question: canonicalQ10.question,
+            template: canonicalQ10.template,
+            blanks: canonicalQ10.blanks,
+            maxScore: 3.125,
+            orderItems: undefined,
+          };
+        }
+        return q;
+      });
+    }
+  } else if (!hasTeacherCustomEng68) {
+    working = [
+      ...working.filter(
+        (q) =>
+          !(
+            q.examSetId === ENGLISH_2568_REAL_SET_ID &&
+            q.subject === 'eng' &&
+            q.id.startsWith('ONET-2568-')
+          )
+      ),
+      ...ENGLISH_2568_CUSTOM_QUESTIONS,
+    ];
+  }
 
   const coreTargets: Array<{ setId: string; year: string }> = [
     { setId: 'SET-REAL-2568', year: '2568' },
@@ -1154,7 +1359,9 @@ function ensureCoreQuestions(rawQuestions: QuestionItem[]): QuestionItem[] {
       const subItems = working.filter(
         (q) => q.examSetId === target.setId && q.subject === sub
       );
-      const hasTeacherImport = subItems.some((q) => q.id.startsWith('Q-AI-'));
+      const hasTeacherImport = subItems.some(
+        (q) => q.id.startsWith('Q-AI-') || q.id.startsWith('Q-CUSTOM-') || q.id.startsWith('Q-JSON-')
+      );
       const targetTotal =
         getOnetOfficialSpecForYear(target.year, sub)?.totalQuestions ??
         PRACTICE_EXAM_QUESTION_COUNT;
@@ -1180,62 +1387,89 @@ function ensureCoreQuestions(rawQuestions: QuestionItem[]): QuestionItem[] {
     }
   }
 
+  // บังคับเกณฑ์คะแนนมาตรฐาน สทศ. O-NET ภาษาอังกฤษ ปี 2568 (ข้อละ 3.125 คะแนน • 32 ข้อ = 100 คะแนนเต็ม) ให้ข้อมูลที่แคชไว้ตรงตามเกณฑ์
+  working = working.map((q) => {
+    if (q.subject === 'eng' && q.examSetId === 'SET-REAL-2568') {
+      const no = q.itemNumber || 0;
+      const defaultSec =
+        no >= 1 && no <= 9
+          ? 'Listening and Speaking'
+          : no >= 10 && no <= 23
+          ? 'Reading'
+          : no >= 24 && no <= 32
+          ? 'Writing'
+          : q.sectionTitle;
+      return {
+        ...q,
+        maxScore: ONET_2568_ENG_POINTS_PER_ITEM,
+        ...(defaultSec && !q.sectionTitle ? { sectionTitle: defaultSec } : {}),
+      };
+    }
+    return q;
+  });
+
   return working;
 }
 
 export function ONETPrepSystem() {
-  // Persistent States (LocalStorage — preserves empty [] once initialized or cleared)
+  // Persistent States (LocalStorage — preserves empty [] only when user explicitly cleared all data)
   const [examSets, setExamSets] = useState<ExamSetItem[]>(() => {
+    const explicitEmpty = isExplicitEmpty();
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.EXAM_SETS);
       if (saved !== null) {
         const parsed = JSON.parse(saved);
-        if (!Array.isArray(parsed)) return [];
-        return ensureCoreExamSets(parsed);
+        if (!Array.isArray(parsed)) return explicitEmpty ? [] : INITIAL_EXAM_SETS;
+        return ensureCoreExamSets(parsed, !explicitEmpty);
       }
-      return isLocalDbInitialized() ? [] : INITIAL_EXAM_SETS;
+      return explicitEmpty ? [] : INITIAL_EXAM_SETS;
     } catch {
-      return isLocalDbInitialized() ? [] : INITIAL_EXAM_SETS;
+      return explicitEmpty ? [] : INITIAL_EXAM_SETS;
     }
   });
 
   const [students, setStudents] = useState<StudentItem[]>(() => {
+    const explicitEmpty = isExplicitEmpty();
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.STUDENTS);
       if (saved !== null) {
         const parsed: StudentItem[] = JSON.parse(saved);
-        return Array.isArray(parsed) ? parsed : [];
+        if (!Array.isArray(parsed)) return explicitEmpty ? [] : INITIAL_STUDENTS;
+        if (parsed.length === 0 && !explicitEmpty) return INITIAL_STUDENTS;
+        return parsed;
       }
-      return isLocalDbInitialized() ? [] : INITIAL_STUDENTS;
+      return explicitEmpty ? [] : INITIAL_STUDENTS;
     } catch {
-      return isLocalDbInitialized() ? [] : INITIAL_STUDENTS;
+      return explicitEmpty ? [] : INITIAL_STUDENTS;
     }
   });
 
   const [questions, setQuestions] = useState<QuestionItem[]>(() => {
+    const explicitEmpty = isExplicitEmpty();
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.QUESTIONS);
       if (saved !== null) {
         const parsed = JSON.parse(saved);
-        if (!Array.isArray(parsed)) return [];
-        return ensureCoreQuestions(parsed);
+        if (!Array.isArray(parsed)) return explicitEmpty ? [] : INITIAL_QUESTIONS;
+        return ensureCoreQuestions(parsed, !explicitEmpty);
       }
-      return isLocalDbInitialized() ? [] : INITIAL_QUESTIONS;
+      return explicitEmpty ? [] : INITIAL_QUESTIONS;
     } catch {
-      return isLocalDbInitialized() ? [] : INITIAL_QUESTIONS;
+      return explicitEmpty ? [] : INITIAL_QUESTIONS;
     }
   });
 
   const [results, setResults] = useState<ExamResult[]>(() => {
+    const explicitEmpty = isExplicitEmpty();
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.RESULTS);
       if (saved !== null) {
         const parsed = JSON.parse(saved);
         return Array.isArray(parsed) ? parsed : [];
       }
-      return isLocalDbInitialized() ? [] : INITIAL_RESULTS;
+      return isLocalDbInitialized() || explicitEmpty ? [] : INITIAL_RESULTS;
     } catch {
-      return isLocalDbInitialized() ? [] : INITIAL_RESULTS;
+      return isLocalDbInitialized() || explicitEmpty ? [] : INITIAL_RESULTS;
     }
   });
 
@@ -1277,7 +1511,7 @@ export function ONETPrepSystem() {
   const [role, setRole] = useState<'student' | 'admin' | null>(null);
   const [currentStudent, setCurrentStudent] = useState<StudentItem | null>(null);
   const [studentView, setStudentView] = useState('dashboard'); // 'dashboard' | 'setup' | 'exam' | 'result' | 'leaderboard' | 'blueprint'
-  const [adminTab, setAdminTab] = useState('overview'); // 'overview' | 'leaderboard' | 'ai_studio' | 'blueprint_analysis' | 'students' | 'recommendations' | 'sheets_sync'
+  const [adminTab, setAdminTab] = useState('overview'); // 'overview' | 'leaderboard' | 'ai_studio' | 'custom_exam' | 'blueprint_analysis' | 'students' | 'recommendations' | 'sheets_sync'
 
   // Login Modal / Selector States
   const [loginMode, setLoginMode] = useState('student');
@@ -1288,10 +1522,11 @@ export function ONETPrepSystem() {
 
   // Exam Session States
   const [selectedSubject, setSelectedSubject] = useState('math');
-  const [studentExamMode, setStudentExamMode] = useState<'practice' | 'real'>('practice');
+  const [studentExamMode, setStudentExamMode] = useState<'practice' | 'onet2568' | 'real'>('practice');
   const [examFormatMode, setExamFormatMode] = useState<'mixed' | 'mc' | 'dropdown' | 'dnd' | 'onet68_special'>('mixed');
   const [mixDiverseFromSubject, setMixDiverseFromSubject] = useState(true);
-  const [selectedExamSetId, setSelectedExamSetId] = useState('SET-REAL-2568');
+  const [selectedExamSetId, setSelectedExamSetId] = useState('SET-REAL-2567');
+  const [selectedPracticeSetId, setSelectedPracticeSetId] = useState('all');
   const [examQuestions, setExamQuestions] = useState<QuestionItem[]>([]);
   const [currentQIndex, setCurrentQIndex] = useState(0);
   const [userAnswers, setUserAnswers] = useState<Record<number, any>>({});
@@ -1300,6 +1535,9 @@ export function ONETPrepSystem() {
   const [totalExamTimeSec, setTotalExamTimeSec] = useState(0);
   const [latestExamResult, setLatestExamResult] = useState<ExamResult | null>(null);
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
+  const [showIncompleteSubmitAlert, setShowIncompleteSubmitAlert] = useState(false);
+  const [showExitExamConfirm, setShowExitExamConfirm] = useState(false);
+  const [examImageLightbox, setExamImageLightbox] = useState<string | null>(null);
 
   // Admin Student Roster Manager States
   const [adminStudentSearch, setAdminStudentSearch] = useState('');
@@ -1316,10 +1554,6 @@ export function ONETPrepSystem() {
     number: 1
   });
   const [bulkStudentText, setBulkStudentText] = useState('');
-
-  // Admin Blueprint Analysis Filter
-  const [blueprintSubjectFilter, setBlueprintSubjectFilter] = useState('math');
-  const [blueprintCategoryFilter, setBlueprintCategoryFilter] = useState('all'); // 'all' | 'real_onet' | 'pre_onet'
 
   // Notification Toast
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -1344,53 +1578,230 @@ export function ONETPrepSystem() {
 
   useEffect(() => {
     if (role !== 'student' || studentView !== 'exam') return;
-    if (timeLeftSec <= 0) {
-      handleFinishExam();
-      return;
-    }
     const timer = setInterval(() => {
-      setTimeLeftSec(prev => prev - 1);
+      setTimeLeftSec((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => clearInterval(timer);
-  }, [role, studentView, timeLeftSec]);
+  }, [role, studentView]);
 
-  const activeTargetSetId = studentExamMode === 'practice' ? 'SET-TEACHER-PRACTICE' : selectedExamSetId;
+  useEffect(() => {
+    if (
+      role === 'student' &&
+      studentView === 'exam' &&
+      examQuestions.length > 0 &&
+      totalExamTimeSec > 0 &&
+      timeLeftSec <= 0
+    ) {
+      handleFinishExam();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [role, studentView, timeLeftSec, examQuestions.length, totalExamTimeSec]);
+
+  // ดึงชุดข้อสอบแนวข้อสอบที่เปิดแสดงให้นักเรียนจากเมนู "การจัดการฐานข้อมูลข้อสอบ"
+  const getPracticeInfo = (subjectId: string) => {
+    const visiblePracticeSets = examSets.filter(
+      (s) =>
+        !s.hiddenFromStudent &&
+        (s.category === 'practice' || s.id === 'SET-TEACHER-PRACTICE') &&
+        (s.id === 'SET-TEACHER-PRACTICE' ||
+          s.subject === subjectId ||
+          questions.some((q) => q.examSetId === s.id && q.subject === subjectId))
+    );
+    const visibleIds = new Set(visiblePracticeSets.map((s) => s.id));
+    const pool = questions.filter(
+      (q) => q.subject === subjectId && visibleIds.has(q.examSetId)
+    );
+    return {
+      sets: visiblePracticeSets,
+      setIds: visibleIds,
+      questions: pool,
+      count: pool.length,
+    };
+  };
+
+  // ดึงข้อสอบ O-NET 2568 ที่โหลดจากไฟล์ JSON จริงของแต่ละวิชา (เชื่อมสถานะเปิด/ซ่อนจากการจัดการฐานข้อมูลข้อสอบ)
+  const getOnet2568JsonInfo = (subjectId: string) => {
+    const isCore2568Visible = !getExamSetObj('SET-REAL-2568').hiddenFromStudent;
+    const custom2568Sets = examSets.filter(
+      (s) =>
+        !s.hiddenFromStudent &&
+        s.id !== 'SET-REAL-2568' &&
+        s.id !== 'SET-TEACHER-PRACTICE' &&
+        s.category !== 'practice' &&
+        String(s.year).trim() === '2568' &&
+        (s.category === 'real_onet' || s.category === 'custom' || s.category === 'pre_onet') &&
+        (s.subject === subjectId ||
+          questions.some((q) => q.examSetId === s.id && q.subject === subjectId))
+    );
+    const custom2568SetIds = new Set(custom2568Sets.map((s) => s.id));
+
+    const matchedFromReal2568 = isCore2568Visible
+      ? questions.filter(
+          (q) =>
+            q.subject === subjectId &&
+            q.examSetId === 'SET-REAL-2568' &&
+            (q.id.startsWith('Q-CUSTOM-') ||
+              q.id.startsWith('Q-JSON-') ||
+              q.id.startsWith('Q-AI-'))
+        )
+      : [];
+    const matchedFromCustomSets = questions.filter(
+      (q) => q.subject === subjectId && custom2568SetIds.has(q.examSetId)
+    );
+
+    const dedupMap = new Map<string, QuestionItem>();
+    [...matchedFromReal2568, ...matchedFromCustomSets].forEach((q) => {
+      if (!dedupMap.has(q.id)) dedupMap.set(q.id, q);
+    });
+    const sorted = Array.from(dedupMap.values()).sort(
+      (a, b) => (a.itemNumber ?? 9999) - (b.itemNumber ?? 9999)
+    );
+
+    const availableSets: ExamSetItem[] = [
+      ...(matchedFromReal2568.length > 0 ? [getExamSetObj('SET-REAL-2568')] : []),
+      ...custom2568Sets,
+    ];
+    const targetSetId =
+      matchedFromReal2568.length > 0
+        ? 'SET-REAL-2568'
+        : custom2568Sets[0]?.id || 'SET-REAL-2568';
+
+    return {
+      questions: sorted,
+      count: sorted.length,
+      targetSetId,
+      availableSets,
+      isVisibleInMenu: isCore2568Visible || custom2568Sets.length > 0,
+      setTitle:
+        custom2568Sets[0]?.title ||
+        getExamSetObj(targetSetId).title ||
+        'ข้อสอบจริง O-NET ปีการศึกษา 2568 (สทศ.)',
+    };
+  };
+
+  const activePracticeInfo = useMemo(
+    () => getPracticeInfo(selectedSubject),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selectedSubject, questions, examSets]
+  );
+
+  const activeOnet2568Info = useMemo(
+    () => getOnet2568JsonInfo(selectedSubject),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selectedSubject, questions, examSets]
+  );
+
+  const activeTargetSetId =
+    studentExamMode === 'practice'
+      ? selectedPracticeSetId !== 'all' && activePracticeInfo.setIds.has(selectedPracticeSetId)
+        ? selectedPracticeSetId
+        : activePracticeInfo.sets[0]?.id || 'SET-TEACHER-PRACTICE'
+      : studentExamMode === 'onet2568'
+      ? activeOnet2568Info.availableSets.some((s) => s.id === selectedExamSetId)
+        ? selectedExamSetId
+        : activeOnet2568Info.targetSetId
+      : selectedExamSetId;
   const activeSelectedSetObj = getExamSetObj(activeTargetSetId);
   const activeExamYear =
-    activeSelectedSetObj.category === 'pre_onet' || String(activeSelectedSetObj.year).trim() === '2569'
+    studentExamMode === 'onet2568'
+      ? '2568'
+      : activeSelectedSetObj.category === 'pre_onet' || String(activeSelectedSetObj.year).trim() === '2569'
       ? '2569'
       : ['2566', '2567', '2568'].includes(String(activeSelectedSetObj.year).trim())
       ? String(activeSelectedSetObj.year).trim()
-      : '2568';
+      : '2567';
   const activeOfficialSpec = getOnetOfficialSpecForYear(activeExamYear, selectedSubject);
   const officialQuestionCount =
     activeOfficialSpec?.totalQuestions ?? getSubjectOfficialQuestionCount(selectedSubject);
-  const effectiveTargetQuestionCount =
-    studentExamMode === 'practice' ? PRACTICE_EXAM_QUESTION_COUNT : officialQuestionCount;
-  const effectiveTargetDurationSeconds =
-    studentExamMode === 'practice' ? PRACTICE_EXAM_DURATION_SECONDS : ONET_EXAM_DURATION_SECONDS;
 
-  // กรองคลังข้อสอบตามโหมดที่นักเรียนเลือก:
-  // 1) โหมดฝึกฝน (20 ข้อ 40 นาที) -> ใช้ข้อสอบที่ครูเลือกสร้างจากฐานข้อมูล (SET-TEACHER-PRACTICE)
-  // 2) โหมดข้อสอบจริง / Pre O-NET -> ใช้ชุดข้อสอบจริงปี 2566–2568 หรือ Pre O-NET ปี 2569
+  // กรองคลังข้อสอบตามโหมดที่นักเรียนเลือก (เชื่อมกับเมนูการจัดการฐานข้อมูลข้อสอบของครู):
+  // 1) ฝึกทำข้อสอบจากแนวข้อสอบ -> ดึงจากชุดฝึกฝน/แนวข้อสอบที่ครูสร้างและเปิดแสดงให้นักเรียน
+  // 2) ข้อสอบ ONET 2568 -> ดึงจากข้อสอบ JSON ปี 2568 ที่เปิดแสดง ตามจำนวนและลำดับจริงทุกประการ
+  // 3) ข้อสอบจริง / Pre O-NET (1 ชม.) -> ปี 2566, ปี 2567, Pre O-NET 2569 หรือชุดที่ครูเชื่อมเข้าเมนูนี้
   const basePoolBySource = useMemo(() => {
     if (studentExamMode === 'practice') {
-      const teacherCreatedPractice = questions.filter(
-        (q) =>
-          q.subject === selectedSubject &&
-          (q.examSetId === 'SET-TEACHER-PRACTICE' ||
-            (q.id.startsWith('Q-AI-') && getExamSetObj(q.examSetId).category === 'practice'))
-      );
-      if (teacherCreatedPractice.length > 0) {
-        return teacherCreatedPractice;
+      if (activePracticeInfo.sets.length === 0) {
+        return [];
       }
-      // หากยังไม่มีข้อสอบในชุดฝึกฝนโดยตรง ให้ดึงข้อสอบที่ครูสร้าง (Q-AI-) ในวิชานั้นมาก่อน
-      return questions.filter((q) => q.subject === selectedSubject && q.id.startsWith('Q-AI-'));
+      if (
+        selectedPracticeSetId !== 'all' &&
+        activePracticeInfo.setIds.has(selectedPracticeSetId)
+      ) {
+        return activePracticeInfo.questions.filter(
+          (q) => q.examSetId === selectedPracticeSetId
+        );
+      }
+      if (activePracticeInfo.questions.length > 0) {
+        return activePracticeInfo.questions;
+      }
+      return questions.filter((q) => {
+        if (q.subject !== selectedSubject) return false;
+        const setObj = getExamSetObj(q.examSetId);
+        return (
+          !setObj.hiddenFromStudent &&
+          setObj.category !== 'real_onet' &&
+          setObj.category !== 'pre_onet'
+        );
+      });
+    }
+    if (studentExamMode === 'onet2568') {
+      if (
+        activeOnet2568Info.availableSets.length > 1 &&
+        activeOnet2568Info.availableSets.some((s) => s.id === selectedExamSetId)
+      ) {
+        return activeOnet2568Info.questions.filter(
+          (q) => q.examSetId === selectedExamSetId
+        );
+      }
+      return activeOnet2568Info.questions;
+    }
+    if (getExamSetObj(selectedExamSetId).hiddenFromStudent) {
+      return [];
     }
     return questions.filter(
       (q) => q.subject === selectedSubject && q.examSetId === selectedExamSetId
     );
-  }, [questions, selectedSubject, selectedExamSetId, studentExamMode, examSets]);
+  }, [
+    questions,
+    selectedSubject,
+    selectedExamSetId,
+    selectedPracticeSetId,
+    studentExamMode,
+    examSets,
+    activePracticeInfo,
+    activeOnet2568Info,
+  ]);
+
+  const isTeacherJsonRealSet =
+    studentExamMode === 'onet2568' ||
+    (studentExamMode === 'real' &&
+      (!['SET-REAL-2566', 'SET-REAL-2567', 'SET-REAL-2568', 'SET-PRE-2569', 'SET-TEACHER-PRACTICE'].includes(
+        activeSelectedSetObj.id
+      ) ||
+        basePoolBySource.some((q) => q.id.startsWith('Q-CUSTOM-') || q.id.startsWith('Q-JSON-'))));
+
+  const effectiveTargetQuestionCount =
+    studentExamMode === 'practice'
+      ? PRACTICE_EXAM_QUESTION_COUNT
+      : studentExamMode === 'onet2568'
+      ? basePoolBySource.length
+      : isTeacherJsonRealSet && basePoolBySource.length > 0
+      ? Math.min(MAX_CUSTOM_EXAM_QUESTIONS, basePoolBySource.length)
+      : officialQuestionCount;
+  const isEng2568Active = isOnet2568EngScoringRule({
+    subject: selectedSubject,
+    examSetId: activeTargetSetId,
+    examYear: activeExamYear,
+    examCategory: activeSelectedSetObj.category,
+    totalQuestions: effectiveTargetQuestionCount,
+  });
+  const effectiveTargetDurationMinutes =
+    studentExamMode === 'practice'
+      ? PRACTICE_EXAM_DURATION_MINUTES
+      : isEng2568Active
+      ? ONET_2568_ENG_DURATION_MINUTES
+      : activeOfficialSpec?.durationMinutes ?? ONET_EXAM_DURATION_MINUTES;
+  const effectiveTargetDurationSeconds = effectiveTargetDurationMinutes * 60;
 
   const subjectInteractiveExtras = useMemo(() => {
     const existingIds = new Set(basePoolBySource.map(q => q.id));
@@ -1404,6 +1815,16 @@ export function ONETPrepSystem() {
 
   const effectivePoolForFormat = useMemo(() => {
     let pool = [...basePoolBySource];
+    if (studentExamMode === 'onet2568') {
+      if (examFormatMode === 'onet68_special') {
+        const specialTypes = new Set(['numeric', 'true_false', 'ordering', 'complex_mc', 'subjective_essay']);
+        return pool.filter((q) => specialTypes.has(q.type));
+      }
+      if (examFormatMode !== 'mixed') {
+        return pool.filter((q) => q.type === examFormatMode);
+      }
+      return pool;
+    }
     if (
       examFormatMode === 'mixed' &&
       mixDiverseFromSubject &&
@@ -1463,19 +1884,34 @@ export function ONETPrepSystem() {
     if (availablePoolForSetup.length === 0) {
       showToast(
         studentExamMode === 'practice'
-          ? 'ยังไม่มีข้อสอบในชุดฝึกฝนที่ครูสร้าง กรุณาให้ครูสร้างข้อสอบชุด 20 ข้อ หรือเลือกโหมดข้อสอบจริง'
+          ? 'ยังไม่มีข้อสอบในคลังฝึกฝน กรุณาให้ครูสร้างข้อสอบจากเมนู การจัดการฐานข้อมูลข้อสอบ หรือเลือกโหมดอื่น'
+          : studentExamMode === 'onet2568'
+          ? 'ยังไม่มีไฟล์ JSON ข้อสอบ O-NET 2568 ในวิชานี้ กรุณาให้ครูอัปโหลดที่เมนู การจัดการฐานข้อมูลข้อสอบ'
           : 'ไม่พบข้อสอบในรูปแบบหรือชุดที่เลือก กรุณาเปลี่ยนตัวกรอง'
       );
       return;
     }
 
-    const targetCount = effectiveTargetQuestionCount;
+    const targetCount =
+      studentExamMode === 'onet2568' ? availablePoolForSetup.length : effectiveTargetQuestionCount;
     const builtQuestions: QuestionItem[] = [];
 
-    if (examFormatMode === 'mixed') {
-      // ให้ความสำคัญข้อสอบที่ครูสร้าง/นำเข้าล่าสุด (Q-AI-) ก่อน แล้วเติมส่วนที่เหลือให้ครบจำนวนที่กำหนด
-      const teacherCreated = availablePoolForSetup.filter((q) => q.id.startsWith('Q-AI-'));
-      const remainingPool = availablePoolForSetup.filter((q) => !q.id.startsWith('Q-AI-'));
+    if (studentExamMode === 'onet2568' || isTeacherJsonRealSet) {
+      const sortedCustom = [...availablePoolForSetup]
+        .sort((a, b) => (a.itemNumber ?? 9999) - (b.itemNumber ?? 9999))
+        .slice(0, targetCount);
+      sortedCustom.forEach((item, idx) => {
+        builtQuestions.push({
+          ...item,
+          instanceId: `${item.id}_${idx}`,
+        });
+      });
+    } else if (examFormatMode === 'mixed') {
+      // ให้ความสำคัญข้อสอบที่ครูสร้าง/นำเข้าเองล่าสุดก่อน แล้วเติมส่วนที่เหลือให้ครบจำนวนที่กำหนด
+      const isTeacherCreated = (q: QuestionItem) =>
+        q.id.startsWith('Q-AI-') || q.id.startsWith('Q-CUSTOM-') || q.id.startsWith('Q-JSON-');
+      const teacherCreated = availablePoolForSetup.filter(isTeacherCreated);
+      const remainingPool = availablePoolForSetup.filter((q) => !isTeacherCreated(q));
 
       const specialNonEssay = [
         ...teacherCreated.filter((q) => q.type !== 'mc' && q.type !== 'subjective_essay'),
@@ -1507,14 +1943,16 @@ export function ONETPrepSystem() {
       });
     }
 
-    while (builtQuestions.length < targetCount) {
-      const shuffled = [...availablePoolForSetup].sort(() => Math.random() - 0.5);
-      for (const item of shuffled) {
-        if (builtQuestions.length < targetCount) {
-          builtQuestions.push({
-            ...item,
-            instanceId: `${item.id}_${builtQuestions.length}`
-          });
+    if (studentExamMode !== 'onet2568') {
+      while (builtQuestions.length < targetCount) {
+        const shuffled = [...availablePoolForSetup].sort(() => Math.random() - 0.5);
+        for (const item of shuffled) {
+          if (builtQuestions.length < targetCount) {
+            builtQuestions.push({
+              ...item,
+              instanceId: `${item.id}_${builtQuestions.length}`
+            });
+          }
         }
       }
     }
@@ -1528,14 +1966,65 @@ export function ONETPrepSystem() {
     setTotalExamTimeSec(totalSec);
     setTimeLeftSec(totalSec);
     setShowSubmitConfirm(false);
+    setShowIncompleteSubmitAlert(false);
+    setShowExitExamConfirm(false);
     setStudentView('exam');
+  };
+
+  const examAnsweredCount = examQuestions.filter((q, idx) =>
+    hasStudentAnsweredQuestion(q, userAnswers[idx])
+  ).length;
+  const isExamCompletedAll =
+    examQuestions.length > 0 && examAnsweredCount >= examQuestions.length;
+
+  const handleRequestSubmitExam = () => {
+    if (!isExamCompletedAll) {
+      setShowIncompleteSubmitAlert(true);
+      showToast('โปรดทำข้อสอบให้เสร็จสมบูรณ์');
+      return;
+    }
+    setShowSubmitConfirm(true);
+  };
+
+  const handleRequestBackToHomeFromExam = () => {
+    if (studentView === 'exam') {
+      setShowIncompleteSubmitAlert(false);
+      setShowExitExamConfirm(true);
+      return;
+    }
+    setShowIncompleteSubmitAlert(false);
+    setShowExitExamConfirm(false);
+    setShowSubmitConfirm(false);
+    setStudentView('dashboard');
+  };
+
+  const handleConfirmExitExamToHome = () => {
+    setShowExitExamConfirm(false);
+    setShowIncompleteSubmitAlert(false);
+    setShowSubmitConfirm(false);
+    setExamQuestions([]);
+    setUserAnswers({});
+    setFlaggedQuestions({});
+    setCurrentQIndex(0);
+    setStudentView('dashboard');
   };
 
   const handleFinishExam = () => {
     if (!currentStudent) return;
+    const isEng2568Session = isOnet2568EngScoringRule({
+      subject: selectedSubject,
+      examSetId: activeTargetSetId,
+      examYear: activeExamYear,
+      examCategory: activeSelectedSetObj.category,
+      totalQuestions: examQuestions.length,
+    });
+    const normalizedQuestions = isEng2568Session
+      ? examQuestions.map((q) => ({ ...q, maxScore: ONET_2568_ENG_POINTS_PER_ITEM }))
+      : examQuestions;
+
     let earnedTotal = 0;
     let maxTotal = 0;
-    const details: ExamResultDetail[] = examQuestions.map((q, idx) => {
+    const details: ExamResultDetail[] = normalizedQuestions.map((q, idx) => {
       const ans = userAnswers[idx];
       const evalRes = evaluateQuestionAnswer(q, ans);
       earnedTotal += evalRes.earnedPoints;
@@ -1550,9 +2039,13 @@ export function ONETPrepSystem() {
       };
     });
 
+    const cleanEarned = Number(earnedTotal.toFixed(3));
+    const cleanMax = Number(maxTotal.toFixed(3));
     const timeSpent = Math.max(1, totalExamTimeSec - timeLeftSec);
-    const totalScoreBase = Math.max(1, maxTotal);
-    const percentage = Number(((earnedTotal / totalScoreBase) * 100).toFixed(1));
+    const totalScoreBase = Math.max(1, cleanMax);
+    const percentage = isEng2568Session
+      ? Number(((cleanEarned / totalScoreBase) * 100).toFixed(2))
+      : Number(((cleanEarned / totalScoreBase) * 100).toFixed(1));
 
     const newResult: ExamResult = {
       id: `RES-${Date.now()}`,
@@ -1560,12 +2053,12 @@ export function ONETPrepSystem() {
       subject: selectedSubject,
       examSetId: activeTargetSetId,
       date: new Date().toISOString(),
-      score: earnedTotal,
+      score: cleanEarned,
       total: totalScoreBase,
       percentage,
       timeSpentSec: timeSpent,
       details,
-      examSnapshot: examQuestions
+      examSnapshot: normalizedQuestions
     };
 
     setResults(prev => [...prev, newResult]);
@@ -1590,103 +2083,8 @@ export function ONETPrepSystem() {
   };
 
   // ==========================================
-  // 6. ANALYTICS COMPUTATIONS (BLUEPRINT & ITEM)
+  // 6. TEACHER RECOMMENDATIONS COMPUTATION
   // ==========================================
-
-  // วิเคราะห์ความยากง่ายรายข้อ (Item Analysis)
-  const itemAnalysisData = useMemo(() => {
-    return questions.map(q => {
-      let attempts = 0;
-      let correctCount = 0;
-
-      results.forEach(res => {
-        res.details?.forEach(d => {
-          if (d.questionId === q.id) {
-            attempts++;
-            if (d.isCorrect) correctCount++;
-          }
-        });
-      });
-
-      const pValue = attempts > 0 ? Number((correctCount / attempts).toFixed(2)) : null;
-      let statusLabel = 'ยังไม่มีข้อมูลสอบ';
-      let statusColor = 'bg-slate-100 text-slate-600';
-
-      if (pValue !== null) {
-        if (pValue < 0.20) {
-          statusLabel = 'ยากเกินไป (ควรปรับปรุง)';
-          statusColor = 'bg-rose-100 text-rose-700 border-rose-200';
-        } else if (pValue <= 0.80) {
-          statusLabel = 'เหมาะสม (มาตรฐาน O-NET)';
-          statusColor = 'bg-emerald-100 text-emerald-700 border-emerald-200';
-        } else {
-          statusLabel = 'ง่ายเกินไป';
-          statusColor = 'bg-amber-100 text-amber-700 border-amber-200';
-        }
-      }
-
-      return {
-        ...q,
-        attempts,
-        correctCount,
-        pValue,
-        percentCorrect: pValue !== null ? Math.round(pValue * 100) : 0,
-        statusLabel,
-        statusColor
-      };
-    });
-  }, [questions, results]);
-
-  // วิเคราะห์เชิงลึกตาม O-NET Test Blueprint (เปรียบเทียบสัดส่วนข้อสอบจริงในคลัง + ผลคะแนนแยก Real vs Pre O-NET)
-  const blueprintCoverageAnalysis = useMemo(() => {
-    const subjectStandards = BLUEPRINT_STANDARDS_MATRIX.filter(b => b.subject === blueprintSubjectFilter);
-    const subjectQuestions = questions.filter(q => {
-      if (q.subject !== blueprintSubjectFilter) return false;
-      if (blueprintCategoryFilter === 'all') return true;
-      return getExamSetObj(q.examSetId).category === blueprintCategoryFilter;
-    });
-    const totalSubQ = subjectQuestions.length;
-
-    return subjectStandards.map(bp => {
-      // จับคู่ข้อสอบที่ตรงกับรหัสมาตรฐาน (เช่น ค 1.1 ม.3/1)
-      const stdPrefix = bp.standard.split('(')[0].trim();
-      const matchedQs = subjectQuestions.filter(q =>
-        q.standard.includes(stdPrefix) || bp.standard.includes(q.standard.split('(')[0].trim())
-      );
-
-      const realOnetCount = matchedQs.filter(q => getExamSetObj(q.examSetId).category === 'real_onet').length;
-      const preOnetCount = matchedQs.filter(q => getExamSetObj(q.examSetId).category === 'pre_onet').length;
-
-      // คำนวณอัตราการตอบถูกของนักเรียนในมาตรฐานนี้
-      let attempts = 0;
-      let correct = 0;
-      const matchedIds = new Set(matchedQs.map(q => q.id));
-
-      results.forEach(res => {
-        if (res.subject !== blueprintSubjectFilter) return;
-        res.details?.forEach(d => {
-          if (matchedIds.has(d.questionId)) {
-            attempts++;
-            if (d.isCorrect) correct++;
-          }
-        });
-      });
-
-      const actualWeightPercent = totalSubQ > 0 ? Math.round((matchedQs.length / totalSubQ) * 100) : 0;
-      const accuracyPercent = attempts > 0 ? Math.round((correct / attempts) * 100) : null;
-
-      return {
-        ...bp,
-        totalQuestionsInDb: matchedQs.length,
-        realOnetCount,
-        preOnetCount,
-        actualWeightPercent,
-        weightDiff: actualWeightPercent - bp.targetWeightPercent,
-        attempts,
-        accuracyPercent
-      };
-    });
-  }, [blueprintSubjectFilter, blueprintCategoryFilter, questions, results, examSets]);
 
   // ข้อเสนอแนะอัตโนมัติสำหรับครูผู้สอน
   const teacherRecommendations = useMemo(() => {
@@ -1783,6 +2181,7 @@ export function ONETPrepSystem() {
       return;
     }
 
+    localStorage.removeItem(STORAGE_KEYS.EXPLICIT_EMPTY);
     const nextStudents = [...students, ...imported];
     setStudents(nextStudents);
     void pushSnapshotToSheets({ students: nextStudents });
@@ -1812,15 +2211,31 @@ export function ONETPrepSystem() {
       const data = await loadFromGoogleSheets(targetUrl);
       if (data.initialized) {
         localStorage.setItem(STORAGE_KEYS.INITIALIZED, '1');
-        const normalizedSets = ensureCoreExamSets(data.examSets as ExamSetItem[]);
-        const normalizedQuestions =
-          normalizedSets.length === 0 && (data.questions as QuestionItem[]).length === 0
-            ? []
-            : ensureCoreQuestions(data.questions as QuestionItem[]);
-        setExamSets(normalizedSets);
-        setStudents(data.students as StudentItem[]);
-        setQuestions(normalizedQuestions);
-        setResults(data.results as ExamResult[]);
+        const remoteSets = Array.isArray(data.examSets) ? (data.examSets as ExamSetItem[]) : [];
+        const remoteStudents = Array.isArray(data.students) ? (data.students as StudentItem[]) : [];
+        const remoteQuestions = Array.isArray(data.questions) ? (data.questions as QuestionItem[]) : [];
+        const remoteResults = Array.isArray(data.results) ? (data.results as ExamResult[]) : [];
+        const isAllRemoteEmpty =
+          remoteSets.length === 0 &&
+          remoteStudents.length === 0 &&
+          remoteQuestions.length === 0 &&
+          remoteResults.length === 0;
+
+        if (isAllRemoteEmpty) {
+          localStorage.setItem(STORAGE_KEYS.EXPLICIT_EMPTY, '1');
+          setExamSets([]);
+          setStudents([]);
+          setQuestions([]);
+          setResults([]);
+        } else {
+          localStorage.removeItem(STORAGE_KEYS.EXPLICIT_EMPTY);
+          const normalizedSets = ensureCoreExamSets(remoteSets, true);
+          const normalizedQuestions = ensureCoreQuestions(remoteQuestions, true);
+          setExamSets(normalizedSets);
+          setStudents(remoteStudents);
+          setQuestions(normalizedQuestions);
+          setResults(remoteResults);
+        }
         if (!options?.silent) {
           showToast('ดึงข้อมูลล่าสุดจาก Google Sheets เรียบร้อยแล้ว');
         }
@@ -1874,6 +2289,7 @@ export function ONETPrepSystem() {
 
   const handleClearAllEmpty = async () => {
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, '1');
+    localStorage.setItem(STORAGE_KEYS.EXPLICIT_EMPTY, '1');
     const emptyPayload: SyncDatabasePayload = {
       examSets: [],
       students: [],
@@ -1898,6 +2314,7 @@ export function ONETPrepSystem() {
 
   const handleResetExamsOnly = async () => {
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, '1');
+    localStorage.removeItem(STORAGE_KEYS.EXPLICIT_EMPTY);
     setExamSets(INITIAL_EXAM_SETS);
     setQuestions(INITIAL_QUESTIONS);
     setShowResetModal(false);
@@ -1912,8 +2329,20 @@ export function ONETPrepSystem() {
     }
   };
 
+  const handleEnsureStarterQuestionsForSetup = () => {
+    localStorage.setItem(STORAGE_KEYS.INITIALIZED, '1');
+    localStorage.removeItem(STORAGE_KEYS.EXPLICIT_EMPTY);
+    const nextSets = ensureCoreExamSets(examSets, true);
+    const nextQuestions = ensureCoreQuestions(questions, true);
+    setExamSets(nextSets);
+    setQuestions(nextQuestions);
+    setExamFormatMode('mixed');
+    showToast('เติมคลังข้อสอบมาตรฐาน O-NET ปี 66–68, Pre 69 และชุดฝึกฝนเรียบร้อยแล้ว');
+  };
+
   const handleResetAllData = async () => {
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, '1');
+    localStorage.removeItem(STORAGE_KEYS.EXPLICIT_EMPTY);
     setExamSets(INITIAL_EXAM_SETS);
     setStudents(INITIAL_STUDENTS);
     setQuestions(INITIAL_QUESTIONS);
@@ -1941,10 +2370,11 @@ export function ONETPrepSystem() {
     options?: { replaceSubject?: boolean; subject?: string }
   ) => {
     if (items.length === 0) return;
+    localStorage.removeItem(STORAGE_KEYS.EXPLICIT_EMPTY);
     const formatted: QuestionItem[] = items.map((item, idx) => ({
       id: `Q-AI-${Date.now()}-${idx}`,
-      subject: item.subject,
-      examSetId,
+      subject: normalizeSubjectId(item.subject),
+      examSetId: normalizeExamSetId(examSetId),
       type: item.type,
       standard: item.standard,
       difficultyTarget: item.difficultyTarget || 'ปานกลาง',
@@ -1980,6 +2410,151 @@ export function ONETPrepSystem() {
         ? `อัปเดตข้อสอบเข้าชุดเป้าหมายแทนที่ของเดิมสำเร็จ ${formatted.length} ข้อ`
         : `นำเข้าข้อสอบเข้าชุดข้อสอบสำเร็จ ${formatted.length} ข้อ`
     );
+  };
+
+  const handleSaveCustomExam = (payload: SaveCustomExamPayload) => {
+    const capped = payload.questions.slice(0, MAX_CUSTOM_EXAM_QUESTIONS);
+    if (capped.length === 0) return;
+
+    localStorage.removeItem(STORAGE_KEYS.EXPLICIT_EMPTY);
+    const normalizedSetId = payload.targetSetId.trim();
+    const coreSetIds = new Set([
+      'SET-TEACHER-PRACTICE',
+      'SET-REAL-2566',
+      'SET-REAL-2567',
+      'SET-REAL-2568',
+      'SET-PRE-2569',
+    ]);
+
+    let nextExamSets = examSets;
+    if (payload.mode === 'new_set') {
+      const resolvedYear = (payload.targetYear || '2568').trim();
+      const resolvedSubject =
+        payload.targetSubject ||
+        (payload.subjectScope !== 'all'
+          ? payload.subjectScope
+          : normalizeSubjectId(capped[0]?.subject));
+      const resolvedCategory =
+        payload.studentMenuTarget === 'practice'
+          ? 'practice'
+          : payload.studentMenuTarget === 'onet2568'
+          ? 'real_onet'
+          : resolvedYear === '2569'
+          ? 'pre_onet'
+          : 'real_onet';
+      const newSet: ExamSetItem = {
+        id: normalizedSetId,
+        category: resolvedCategory,
+        year: payload.studentMenuTarget === 'onet2568' ? '2568' : resolvedYear,
+        subject: resolvedSubject,
+        title: payload.newSetTitle,
+        hiddenFromStudent: false,
+        description:
+          resolvedCategory === 'practice'
+            ? `แนวข้อสอบฝึกทำ วิชา${getSubjectObj(resolvedSubject).name} จำนวน ${capped.length} ข้อ`
+            : `ข้อสอบจริง O-NET (JSON) ปีการศึกษา ${resolvedYear} วิชา${getSubjectObj(resolvedSubject).name} จำนวน ${capped.length} ข้อ`,
+      };
+      nextExamSets = [newSet, ...examSets.filter((s) => s.id !== normalizedSetId)];
+      setExamSets(nextExamSets);
+    } else if (payload.studentMenuTarget && !coreSetIds.has(normalizedSetId)) {
+      nextExamSets = examSets.map((s) => {
+        if (s.id !== normalizedSetId) return s;
+        const nextCat =
+          payload.studentMenuTarget === 'practice'
+            ? 'practice'
+            : payload.studentMenuTarget === 'onet2568'
+            ? 'real_onet'
+            : String(s.year).trim() === '2569'
+            ? 'pre_onet'
+            : 'real_onet';
+        const nextYear =
+          payload.studentMenuTarget === 'onet2568'
+            ? '2568'
+            : payload.studentMenuTarget === 'real' && String(s.year).trim() === '2568'
+            ? '2567'
+            : s.year;
+        return {
+          ...s,
+          category: nextCat,
+          year: nextYear,
+          hiddenFromStudent: false,
+        };
+      });
+      setExamSets(nextExamSets);
+    }
+
+    const preparedQuestions: QuestionItem[] = capped.map((q, idx) => ({
+      ...q,
+      id: q.id.trim() || `Q-CUSTOM-${Date.now()}-${idx}`,
+      subject: normalizeSubjectId(q.subject),
+      examSetId: normalizedSetId,
+      itemNumber: idx + 1,
+    }));
+
+    const preparedSubjects = new Set(preparedQuestions.map((q) => q.subject));
+    const effectiveScope =
+      payload.mode === 'existing_set' &&
+      payload.subjectScope === 'all' &&
+      ['SET-REAL-2566', 'SET-REAL-2567', 'SET-REAL-2568', 'SET-PRE-2569'].includes(normalizedSetId) &&
+      preparedSubjects.size === 1
+        ? Array.from(preparedSubjects)[0]
+        : payload.subjectScope;
+
+    const keptQuestions = questions.filter((q) => {
+      if (q.examSetId !== normalizedSetId) return true;
+      if (payload.mode === 'existing_set') {
+        if (effectiveScope !== 'all') {
+          return q.subject !== effectiveScope;
+        }
+        if (['SET-REAL-2566', 'SET-REAL-2567', 'SET-REAL-2568', 'SET-PRE-2569'].includes(normalizedSetId)) {
+          return !preparedSubjects.has(q.subject);
+        }
+      }
+      return false;
+    });
+
+    const nextQuestions = [...preparedQuestions, ...keptQuestions];
+    setQuestions(nextQuestions);
+    void pushSnapshotToSheets({ examSets: nextExamSets, questions: nextQuestions });
+    if (!payload.silent) {
+      showToast(
+        payload.mode === 'new_set'
+          ? `บันทึกชุดข้อสอบ "${payload.newSetTitle}" (${preparedQuestions.length} ข้อ) เข้าฐานข้อมูลและเชื่อมเมนูนักเรียนแล้ว`
+          : `อัปเดตฐานข้อมูลข้อสอบ (${preparedQuestions.length} ข้อ) และซิงก์เมนูนักเรียนเรียบร้อยแล้ว`
+      );
+    }
+  };
+
+  const handleUpdateExamSetStudentLink = (
+    setId: string,
+    patch: { hiddenFromStudent?: boolean; category?: string; title?: string }
+  ) => {
+    const nextExamSets = examSets.map((s) =>
+      s.id === setId
+        ? {
+            ...s,
+            ...patch,
+          }
+        : s
+    );
+    setExamSets(nextExamSets);
+    void pushSnapshotToSheets({ examSets: nextExamSets });
+    showToast(
+      typeof patch.hiddenFromStudent === 'boolean'
+        ? patch.hiddenFromStudent
+          ? 'ซ่อนชุดข้อสอบจากเมนูเลือกข้อสอบของนักเรียนแล้ว'
+          : 'เปิดแสดงชุดข้อสอบในเมนูเลือกข้อสอบของนักเรียนแล้ว'
+        : 'อัปเดตการเชื่อมโยงชุดข้อสอบเข้าเมนูนักเรียนเรียบร้อยแล้ว'
+    );
+  };
+
+  const handleDeleteCustomSet = (setId: string) => {
+    const nextExamSets = examSets.filter((s) => s.id !== setId);
+    const nextQuestions = questions.filter((q) => q.examSetId !== setId);
+    setExamSets(nextExamSets);
+    setQuestions(nextQuestions);
+    void pushSnapshotToSheets({ examSets: nextExamSets, questions: nextQuestions });
+    showToast('ลบชุดข้อสอบที่ครูสร้างเองเรียบร้อยแล้ว');
   };
 
   // ==========================================
@@ -2098,8 +2673,26 @@ export function ONETPrepSystem() {
 
                 <div className="max-h-48 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100">
                   {filteredStudents.length === 0 ? (
-                    <div className="p-4 text-center text-sm text-slate-400">
-                      ไม่พบรายชื่อนักเรียน (แอดมินสามารถอัปโหลดรายชื่อเพิ่มได้ในระบบหลังบ้าน)
+                    <div className="p-4 text-center text-sm text-slate-500 space-y-2">
+                      <div>
+                        ไม่พบรายชื่อนักเรียน (แอดมินสามารถอัปโหลดรายชื่อเพิ่มได้ในระบบหลังบ้าน หรือกดเข้าสอบแบบทดลองด้านล่าง)
+                      </div>
+                      {students.length === 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            localStorage.removeItem(STORAGE_KEYS.EXPLICIT_EMPTY);
+                            setStudents(INITIAL_STUDENTS);
+                            setExamSets((prev) => ensureCoreExamSets(prev, true));
+                            setQuestions((prev) => ensureCoreQuestions(prev, true));
+                            setSelectedStudentId(INITIAL_STUDENTS[0]?.id || '');
+                            showToast('โหลดรายชื่อนักเรียนและคลังข้อสอบตัวอย่างเรียบร้อยแล้ว');
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold border border-indigo-200"
+                        >
+                          โหลดรายชื่อนักเรียนตัวอย่าง (8 คน)
+                        </button>
+                      )}
                     </div>
                   ) : (
                     filteredStudents.map(st => {
@@ -2108,7 +2701,10 @@ export function ONETPrepSystem() {
                         <button
                           key={st.id}
                           type="button"
-                          onClick={() => setSelectedStudentId(st.id)}
+                          onClick={() => {
+                            setSelectedStudentId(st.id);
+                            setLoginError('');
+                          }}
                           className={`w-full px-4 py-3 text-left flex items-center justify-between transition-colors ${
                             active ? 'bg-indigo-50 text-indigo-900' : 'hover:bg-slate-50 text-slate-700'
                           }`}
@@ -2149,20 +2745,62 @@ export function ONETPrepSystem() {
                   </div>
                 )}
 
-                <button
-                  type="button"
-                  disabled={!selectedStudentPreview}
-                  onClick={() => {
-                    if (!selectedStudentPreview) return;
-                    setCurrentStudent(selectedStudentPreview);
-                    setRole('student');
-                    setStudentView('dashboard');
-                  }}
-                  className="w-full py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white font-bold text-sm shadow-lg shadow-indigo-200 transition-all flex items-center justify-center gap-2"
-                >
-                  <span>เข้าสู่ระบบทำข้อสอบ</span>
-                  <ChevronRight className="w-4 h-4" />
-                </button>
+                {loginError && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-900 text-center">
+                    {loginError}
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!selectedStudentPreview) {
+                        setLoginError('กรุณาคลิกเลือกรายชื่อนักเรียนในรายการด้านบนก่อนกดเข้าสู่ระบบ (หรือกดปุ่มเข้าทดลองทำข้อสอบด่วนด้านล่าง)');
+                        return;
+                      }
+                      setLoginError('');
+                      setCurrentStudent(selectedStudentPreview);
+                      setRole('student');
+                      setStudentView('dashboard');
+                    }}
+                    className={`w-full py-3.5 rounded-xl font-bold text-sm shadow-lg transition-all flex items-center justify-center gap-2 ${
+                      selectedStudentPreview
+                        ? 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-indigo-200'
+                        : 'bg-slate-200 hover:bg-slate-300 text-slate-700 shadow-none'
+                    }`}
+                  >
+                    <span>เข้าสู่ระบบทำข้อสอบ</span>
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+
+                  {!selectedStudentPreview && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const fallbackStudent = students[0] || {
+                          id: 'STU-GUEST',
+                          studentCode: 'GUEST',
+                          name: 'นักเรียนทดลองสอบ (Guest)',
+                          classroom: 'ม.3',
+                          number: 0,
+                        };
+                        if (questions.length === 0) {
+                          handleEnsureStarterQuestionsForSetup();
+                        }
+                        setLoginError('');
+                        setCurrentStudent(fallbackStudent);
+                        setRole('student');
+                        setStudentView('dashboard');
+                      }}
+                      className="w-full py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 font-bold text-xs transition-all"
+                    >
+                      {students[0]
+                        ? `เข้าทำข้อสอบด่วนทันที (${students[0].name})`
+                        : 'เข้าทดลองทำข้อสอบทันที (โหมดผู้เยี่ยมชม)'}
+                    </button>
+                  )}
+                </div>
               </div>
             ) : (
               <div className="space-y-5">
@@ -2289,7 +2927,16 @@ export function ONETPrepSystem() {
             </div>
 
             <div className="flex items-center gap-2 sm:gap-4">
-              {studentView !== 'exam' && (
+              {studentView === 'exam' ? (
+                <button
+                  type="button"
+                  onClick={handleRequestBackToHomeFromExam}
+                  className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200 text-xs font-extrabold transition-all flex items-center gap-1.5"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                  <span>หน้าหลักและเลือกวิชาสอบ</span>
+                </button>
+              ) : (
                 <nav className="hidden md:flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
                   <button
                     onClick={() => setStudentView('dashboard')}
@@ -2452,16 +3099,41 @@ export function ONETPrepSystem() {
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                   <h3 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
                     <BookOpen className="w-5 h-5 text-indigo-600" />
-                    <span>เลือกรายวิชา (เลือกฝึกฝน 20 ข้อ/40 นาที หรือ ข้อสอบจริง 66–68 / Pre O-NET 69)</span>
+                    <span>เลือกรายวิชาและชุดข้อสอบ</span>
                   </h3>
                   <span className="text-xs font-semibold text-indigo-700 bg-indigo-50 px-3 py-1 rounded-lg border border-indigo-100">
-                    ฝึกฝน: 20 ข้อ (40 นาที) • ข้อสอบจริง: จำนวนจริง สทศ. (1 ชั่วโมง)
+                    แนวข้อสอบ: 20 ข้อ (40 นาที) • O-NET 2568 (อังกฤษ 90 นาที / 100 คะแนน) &amp; ชุดจริง 66–67 / Pre 69 (60 นาที)
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                   {subjectStats.map(sub => {
                     const officialCount = getSubjectOfficialQuestionCount(sub.id);
+                    const subPractice = getPracticeInfo(sub.id);
+                    const subOnet68 = getOnet2568JsonInfo(sub.id);
+                    const subSpec68 =
+                      ONET_2568_BLUEPRINT_SPEC[sub.id as 'thai' | 'math' | 'sci' | 'eng'];
+                    const onet68DurationMin = subSpec68?.durationMinutes ?? ONET_EXAM_DURATION_MINUTES;
+                    const visibleCoreRealBtns = [
+                      { setId: 'SET-REAL-2566', label: 'O-NET ปี 66', cls: 'bg-slate-50 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border-slate-200' },
+                      { setId: 'SET-REAL-2567', label: 'O-NET ปี 67', cls: 'bg-slate-50 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border-slate-200' },
+                      { setId: 'SET-PRE-2569', label: 'Pre O-NET 69', cls: 'col-span-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200' },
+                    ].filter((btn) => !getExamSetObj(btn.setId).hiddenFromStudent);
+                    const visibleCustomRealSets = examSets.filter(
+                      (s) =>
+                        !s.hiddenFromStudent &&
+                        ![
+                          'SET-TEACHER-PRACTICE',
+                          'SET-REAL-2566',
+                          'SET-REAL-2567',
+                          'SET-REAL-2568',
+                          'SET-PRE-2569',
+                        ].includes(s.id) &&
+                        String(s.year).trim() !== '2568' &&
+                        (s.category === 'real_onet' || s.category === 'pre_onet' || s.category === 'custom') &&
+                        (s.subject === sub.id ||
+                          questions.some((q) => q.examSetId === s.id && q.subject === sub.id))
+                    );
 
                     return (
                       <div
@@ -2478,11 +3150,29 @@ export function ONETPrepSystem() {
                           <h4 className="text-lg font-extrabold text-slate-900 mb-1">{sub.name}</h4>
                           <div className="text-xs text-slate-600 space-y-1 mb-3">
                             <div>
-                              ฝึกฝน (ครูสร้าง): <strong className="text-emerald-700">{PRACTICE_EXAM_QUESTION_COUNT} ข้อ ({PRACTICE_EXAM_DURATION_MINUTES} นาที)</strong>
+                              แนวข้อสอบ (ครูสร้าง):{' '}
+                              <strong className="text-emerald-700">
+                                {subPractice.sets.length === 0
+                                  ? 'ปิดชั่วคราวโดยครู'
+                                  : `${PRACTICE_EXAM_QUESTION_COUNT} ข้อ (${PRACTICE_EXAM_DURATION_MINUTES} นาที)`}
+                              </strong>
+                            </div>
+                            <div className="flex items-center gap-1 text-slate-600">
+                              <Clock className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                              <span>
+                                O-NET 2568:{' '}
+                                <strong className="text-rose-700">
+                                  {!subOnet68.isVisibleInMenu
+                                    ? 'ปิดชั่วคราวโดยครู'
+                                    : subOnet68.count > 0
+                                    ? `${subOnet68.count} ข้อ (${onet68DurationMin} นาที)`
+                                    : 'รอไฟล์ JSON'}
+                                </strong>
+                              </span>
                             </div>
                             <div className="flex items-center gap-1 text-slate-600">
                               <Clock className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-                              <span>ข้อสอบจริง: <strong className="text-indigo-700">{officialCount} ข้อ</strong> (1 ชม.)</span>
+                              <span>ข้อสอบจริง 66–67 / Pre 69: <strong className="text-indigo-700">{officialCount} ข้อ</strong> (1 ชม.)</span>
                             </div>
                           </div>
 
@@ -2499,60 +3189,105 @@ export function ONETPrepSystem() {
                             </div>
                           </div>
 
-                          <div className="mb-3 space-y-1.5">
+                          <div className="space-y-2">
                             <button
                               type="button"
+                              disabled={subPractice.sets.length === 0}
                               onClick={() => {
                                 setSelectedSubject(sub.id);
                                 setStudentExamMode('practice');
+                                setSelectedPracticeSetId('all');
                                 setExamFormatMode('mixed');
                                 setStudentView('setup');
                               }}
-                              className="w-full px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-extrabold transition-colors text-center"
+                              className="w-full px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 disabled:cursor-not-allowed text-emerald-800 text-xs font-extrabold transition-colors text-left flex items-center justify-between gap-2"
                             >
-                              1. ฝึกฝนทำข้อสอบ (20 ข้อ • 40 นาที)
+                              <span>ฝึกทำข้อสอบจากแนวข้อสอบ</span>
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white text-emerald-700 border border-emerald-200 shrink-0">
+                                {subPractice.sets.length === 0
+                                  ? 'ซ่อนโดยครู'
+                                  : subPractice.count > 0
+                                  ? `${Math.min(PRACTICE_EXAM_QUESTION_COUNT, subPractice.count)} ข้อ (คลัง ${subPractice.count})`
+                                  : `${PRACTICE_EXAM_QUESTION_COUNT} ข้อ`}
+                              </span>
                             </button>
+
+                            <button
+                              type="button"
+                              disabled={!subOnet68.isVisibleInMenu}
+                              onClick={() => {
+                                setSelectedSubject(sub.id);
+                                setStudentExamMode('onet2568');
+                                setSelectedExamSetId(subOnet68.targetSetId);
+                                setExamFormatMode('mixed');
+                                setStudentView('setup');
+                              }}
+                              className="w-full px-3 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 disabled:cursor-not-allowed text-rose-800 text-xs font-extrabold transition-colors text-left flex items-center justify-between gap-2"
+                            >
+                              <span>ข้อสอบ ONET 2568</span>
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white text-rose-700 border border-rose-200 shrink-0">
+                                {!subOnet68.isVisibleInMenu
+                                  ? 'ซ่อนโดยครู'
+                                  : subOnet68.count > 0
+                                  ? `${subOnet68.count} ข้อ • ${onet68DurationMin} นาที`
+                                  : 'รอ JSON'}
+                              </span>
+                            </button>
+
                             <div className="text-[11px] font-bold text-slate-500 pt-1">
-                              2. ข้อสอบจริง / Pre O-NET (1 ชม.):
+                              ข้อสอบจริง / Pre O-NET (1 ชม.):
                             </div>
-                            <div className="grid grid-cols-2 gap-1.5">
-                              {[
-                                { setId: 'SET-REAL-2566', label: 'O-NET ปี 66', cls: 'bg-slate-50 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border-slate-200' },
-                                { setId: 'SET-REAL-2567', label: 'O-NET ปี 67', cls: 'bg-slate-50 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border-slate-200' },
-                                { setId: 'SET-REAL-2568', label: 'O-NET ปี 68', cls: 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200' },
-                                { setId: 'SET-PRE-2569', label: 'Pre O-NET 69', cls: 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200' },
-                              ].map((btn) => (
+                            {visibleCoreRealBtns.length > 0 ? (
+                              <div className="grid grid-cols-2 gap-1.5">
+                                {visibleCoreRealBtns.map((btn) => (
+                                  <button
+                                    key={btn.setId}
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedSubject(sub.id);
+                                      setStudentExamMode('real');
+                                      setSelectedExamSetId(btn.setId);
+                                      setExamFormatMode('mixed');
+                                      setStudentView('setup');
+                                    }}
+                                    className={`px-2 py-1.5 rounded-lg border text-[11px] font-extrabold transition-colors text-center ${btn.cls}`}
+                                  >
+                                    {btn.label}
+                                  </button>
+                                ))}
+                              </div>
+                            ) : (
+                              visibleCustomRealSets.length === 0 && (
+                                <div className="text-[11px] text-slate-400 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-center">
+                                  ยังไม่มีชุดข้อสอบจริงที่เปิดแสดง
+                                </div>
+                              )
+                            )}
+
+                            {visibleCustomRealSets.map((realJsonSet) => {
+                              const cCount = questions.filter(
+                                (q) => q.examSetId === realJsonSet.id && q.subject === sub.id
+                              ).length;
+                              return (
                                 <button
-                                  key={btn.setId}
+                                  key={realJsonSet.id}
                                   type="button"
                                   onClick={() => {
                                     setSelectedSubject(sub.id);
                                     setStudentExamMode('real');
-                                    setSelectedExamSetId(btn.setId);
+                                    setSelectedExamSetId(realJsonSet.id);
                                     setExamFormatMode('mixed');
                                     setStudentView('setup');
                                   }}
-                                  className={`px-2 py-1.5 rounded-lg border text-[11px] font-extrabold transition-colors text-center ${btn.cls}`}
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-violet-200 bg-violet-50 hover:bg-violet-100 text-violet-800 text-[11px] font-extrabold transition-colors text-center truncate"
+                                  title={realJsonSet.title}
                                 >
-                                  {btn.label}
+                                  O-NET ปี {realJsonSet.year}: {realJsonSet.title} ({cCount} ข้อ)
                                 </button>
-                              ))}
-                            </div>
+                              );
+                            })}
                           </div>
                         </div>
-
-                        <button
-                          onClick={() => {
-                            setSelectedSubject(sub.id);
-                            setStudentExamMode('practice');
-                            setExamFormatMode('mixed');
-                            setStudentView('setup');
-                          }}
-                          className={`w-full py-2.5 rounded-xl text-white font-bold text-sm transition-all flex items-center justify-center gap-1.5 ${sub.bgClass} hover:opacity-90`}
-                        >
-                          <span>เลือกวิชาและโหมดสอบ</span>
-                          <ChevronRight className="w-4 h-4" />
-                        </button>
                       </div>
                     );
                   })}
@@ -2636,7 +3371,19 @@ export function ONETPrepSystem() {
                               </div>
                               <div className="text-right shrink-0">
                                 <div className="font-extrabold text-sm text-indigo-700">
-                                  {res.score}/{res.total} ({res.percentage}%)
+                                  {(() => {
+                                    const resSetObj = getExamSetObj(res.examSetId);
+                                    const use2Dec = isOnet2568EngScoringRule({
+                                      subject: res.subject,
+                                      examSetId: res.examSetId,
+                                      examYear: resSetObj.year,
+                                      examCategory: resSetObj.category,
+                                      totalQuestions: res.details?.length,
+                                      totalScore: res.total,
+                                    });
+                                    const dp = use2Dec ? 2 : 0;
+                                    return `${formatOnetScoreDisplay(res.score, dp)}/${formatOnetScoreDisplay(res.total, dp)} (${use2Dec ? res.percentage.toFixed(2) : res.percentage}%)`;
+                                  })()}
                                 </div>
                               </div>
                             </div>
@@ -2692,7 +3439,7 @@ export function ONETPrepSystem() {
             </>
           )}
 
-          {/* ---------------- VIEW 2: EXAM SETUP (เลือกฝึกฝน 20 ข้อ/40 นาที หรือ ข้อสอบจริง 66–68 & Pre O-NET 69) ---------------- */}
+          {/* ---------------- VIEW 2: EXAM SETUP ---------------- */}
           {studentView === 'setup' && (
             <div className="max-w-3xl mx-auto bg-white rounded-3xl border border-slate-200 shadow-lg p-6 sm:p-8">
               <button
@@ -2708,8 +3455,12 @@ export function ONETPrepSystem() {
                 <div>
                   <span className="text-xs font-bold text-indigo-600 uppercase tracking-wider">
                     {studentExamMode === 'practice'
-                      ? `โหมดฝึกฝน • กำหนด ${PRACTICE_EXAM_QUESTION_COUNT} ข้อ • จับเวลา ${PRACTICE_EXAM_DURATION_MINUTES} นาที`
-                      : `ข้อสอบจริง / Pre O-NET • ${officialQuestionCount} ข้อ • จับเวลา 1 ชั่วโมง`}
+                      ? `ฝึกทำข้อสอบจากแนวข้อสอบ • กำหนด ${PRACTICE_EXAM_QUESTION_COUNT} ข้อ • จับเวลา ${PRACTICE_EXAM_DURATION_MINUTES} นาที`
+                      : studentExamMode === 'onet2568'
+                      ? `ข้อสอบ ONET 2568 (จากไฟล์ JSON) • ${basePoolBySource.length} ข้อ • จับเวลา ${effectiveTargetDurationMinutes} นาที${isEng2568Active ? ' • เต็ม 100.00 คะแนน' : ''}`
+                      : isTeacherJsonRealSet
+                      ? `ข้อสอบจริง O-NET ปี ${activeExamYear} (JSON) • ${effectiveTargetQuestionCount} ข้อ • จับเวลา ${effectiveTargetDurationMinutes} นาที`
+                      : `ข้อสอบจริง / Pre O-NET • ${officialQuestionCount} ข้อ • จับเวลา ${effectiveTargetDurationMinutes} นาที`}
                   </span>
                   <h2 className="text-2xl font-extrabold text-slate-900">
                     วิชา{getSubjectObj(selectedSubject).name} ({getSubjectObj(selectedSubject).code})
@@ -2718,16 +3469,17 @@ export function ONETPrepSystem() {
               </div>
 
               <div className="space-y-6">
-                {/* 1. เลือกรูปแบบการเข้าสอบ: ฝึกฝน (20 ข้อ 40 นาที) หรือ ข้อสอบจริง */}
+                {/* 1. เลือกรูปแบบการเข้าสอบ */}
                 <div>
                   <label className="block text-sm font-bold text-slate-800 mb-3">
                     1. เลือกรูปแบบการเข้าสอบ
                   </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
                     <button
                       type="button"
                       onClick={() => {
                         setStudentExamMode('practice');
+                        setSelectedPracticeSetId('all');
                         if (examFormatMode === 'onet68_special') setExamFormatMode('mixed');
                       }}
                       className={`p-4 rounded-2xl border-2 text-left transition-all ${
@@ -2738,17 +3490,50 @@ export function ONETPrepSystem() {
                     >
                       <div className="flex items-center justify-between gap-2 mb-1.5">
                         <span className="px-2 py-0.5 rounded-md border bg-emerald-100 text-emerald-800 border-emerald-200 text-[10px] font-extrabold">
-                          แนะนำสำหรับฝึกทักษะ
+                          แนวข้อสอบ
                         </span>
                         <span className="text-[11px] font-extrabold text-emerald-700">
                           {PRACTICE_EXAM_QUESTION_COUNT} ข้อ • {PRACTICE_EXAM_DURATION_MINUTES} นาที
                         </span>
                       </div>
                       <div className="font-extrabold text-sm text-slate-900">
-                        1. ฝึกฝนการทำข้อสอบ
+                        ฝึกทำข้อสอบจากแนวข้อสอบ
                       </div>
                       <div className="text-xs text-slate-600 mt-0.5">
-                        ระบบกำหนด {PRACTICE_EXAM_QUESTION_COUNT} ข้อ เวลา {PRACTICE_EXAM_DURATION_MINUTES} นาที โดยเป็นข้อสอบที่ครูเลือกสร้างจากฐานข้อมูล
+                        ดึงจากข้อสอบที่ครูให้ระบบสร้างเอง (ที่ไม่ใช่ O-NET)
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStudentExamMode('onet2568');
+                        setSelectedExamSetId(activeOnet2568Info.targetSetId);
+                        setExamFormatMode('mixed');
+                      }}
+                      className={`p-4 rounded-2xl border-2 text-left transition-all ${
+                        studentExamMode === 'onet2568'
+                          ? 'border-rose-600 bg-rose-50/80 shadow-sm ring-1 ring-rose-200'
+                          : 'border-slate-200 hover:border-rose-300 bg-white'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <span className="px-2 py-0.5 rounded-md border bg-rose-600 text-white border-rose-600 text-[10px] font-extrabold">
+                          ฉบับจริง JSON
+                        </span>
+                        <span className="text-[11px] font-extrabold text-rose-700">
+                          {activeOnet2568Info.count > 0
+                            ? `${activeOnet2568Info.count} ข้อ • ${ONET_2568_BLUEPRINT_SPEC[selectedSubject as 'thai' | 'math' | 'sci' | 'eng']?.durationMinutes ?? 60} นาที`
+                            : 'รอ JSON'}
+                        </span>
+                      </div>
+                      <div className="font-extrabold text-sm text-slate-900">
+                        ข้อสอบ ONET 2568
+                      </div>
+                      <div className="text-xs text-slate-600 mt-0.5">
+                        {selectedSubject === 'eng'
+                          ? '32 ข้อ • 90 นาที • เต็ม 100.00 คะแนน (ข้อละ 3.125)'
+                          : 'ยกมาจากข้อสอบจริง O-NET 2568 ตามไฟล์ JSON ทุกประการ'}
                       </div>
                     </button>
 
@@ -2756,6 +3541,17 @@ export function ONETPrepSystem() {
                       type="button"
                       onClick={() => {
                         setStudentExamMode('real');
+                        const currentRealObj = getExamSetObj(selectedExamSetId);
+                        if (
+                          selectedExamSetId === 'SET-REAL-2568' ||
+                          currentRealObj.hiddenFromStudent ||
+                          currentRealObj.category === 'practice'
+                        ) {
+                          const fallbackVisible = ['SET-REAL-2567', 'SET-REAL-2566', 'SET-PRE-2569'].find(
+                            (id) => !getExamSetObj(id).hiddenFromStudent
+                          );
+                          if (fallbackVisible) setSelectedExamSetId(fallbackVisible);
+                        }
                         setExamFormatMode('mixed');
                       }}
                       className={`p-4 rounded-2xl border-2 text-left transition-all ${
@@ -2765,139 +3561,271 @@ export function ONETPrepSystem() {
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <span className="px-2 py-0.5 rounded-md border bg-rose-100 text-rose-700 border-rose-200 text-[10px] font-extrabold">
-                          จำลองสนามสอบจริง
+                        <span className="px-2 py-0.5 rounded-md border bg-indigo-100 text-indigo-700 border-indigo-200 text-[10px] font-extrabold">
+                          สนามสอบจำลอง
                         </span>
                         <span className="text-[11px] font-extrabold text-indigo-700">
                           {officialQuestionCount} ข้อ • 60 นาที
                         </span>
                       </div>
                       <div className="font-extrabold text-sm text-slate-900">
-                        2. ข้อสอบจริง (O-NET 66–68 / Pre 69)
+                        ข้อสอบจริง / Pre O-NET
                       </div>
                       <div className="text-xs text-slate-600 mt-0.5">
-                        เลือกทำข้อสอบจริงปี 2566–2568 หรือ Pre O-NET 2569 ตามจำนวนข้อและเวลาจริง 1 ชั่วโมง
+                        เลือกทำข้อสอบ O-NET ปี 66, 67 หรือ Pre O-NET 69 (1 ชม.)
                       </div>
                     </button>
                   </div>
 
                   {studentExamMode === 'practice' ? (
-                    <div className="p-4 rounded-2xl border border-emerald-200 bg-emerald-50/60 space-y-2">
+                    <div className="p-4 rounded-2xl border border-emerald-200 bg-emerald-50/60 space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-extrabold text-emerald-900">
-                          ชุดฝึกฝนจากฐานข้อมูลที่ครูเลือกสร้าง ({getSubjectObj(selectedSubject).name})
+                          คลังแนวข้อสอบที่ครูให้ระบบสร้างเอง (เชื่อมจากเมนูการจัดการฐานข้อมูลข้อสอบ) • วิชา{getSubjectObj(selectedSubject).name}
                         </span>
                         <span className="px-2.5 py-0.5 rounded-lg bg-white border border-emerald-200 text-[11px] font-extrabold text-emerald-700">
-                          คลังฝึกฝน {basePoolBySource.length} ข้อ
+                          คลังแนวข้อสอบ {basePoolBySource.length} ข้อ
                         </span>
                       </div>
                       <p className="text-xs text-emerald-800">
-                        ข้อสอบในโหมดนี้ดึงจากชุดที่ครูสร้างและปรับปรุงไว้ในฐานข้อมูล (ชุดละ {PRACTICE_EXAM_QUESTION_COUNT} ข้อ) พร้อมจับเวลาฝึกทำ {PRACTICE_EXAM_DURATION_MINUTES} นาที
+                        ข้อสอบส่วนนี้ดึงมาจากชุดแนวข้อสอบที่ครูเปิดใช้งานในเมนูการจัดการฐานข้อมูลข้อสอบ (ชุดละ {PRACTICE_EXAM_QUESTION_COUNT} ข้อ) พร้อมจับเวลาฝึกทำ {PRACTICE_EXAM_DURATION_MINUTES} นาที
                       </p>
+                      {activePracticeInfo.sets.length > 1 && (
+                        <div className="pt-1 flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedPracticeSetId('all')}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                              selectedPracticeSetId === 'all'
+                                ? 'bg-emerald-700 text-white border-emerald-700'
+                                : 'bg-white text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                            }`}
+                          >
+                            รวมทุกชุดแนวข้อสอบ ({activePracticeInfo.count} ข้อ)
+                          </button>
+                          {activePracticeInfo.sets.map((pSet) => {
+                            const pCount = activePracticeInfo.questions.filter(
+                              (q) => q.examSetId === pSet.id
+                            ).length;
+                            return (
+                              <button
+                                key={pSet.id}
+                                type="button"
+                                onClick={() => setSelectedPracticeSetId(pSet.id)}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                                  selectedPracticeSetId === pSet.id
+                                    ? 'bg-emerald-700 text-white border-emerald-700'
+                                    : 'bg-white text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                                }`}
+                              >
+                                {pSet.title} ({pCount} ข้อ)
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  ) : studentExamMode === 'onet2568' ? (
+                    <div className="p-4 rounded-2xl border border-rose-200 bg-rose-50/70 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold text-rose-900">
+                          ข้อสอบ ONET 2568 ฉบับจริงจากไฟล์ JSON • วิชา{getSubjectObj(selectedSubject).name}
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-lg bg-white border border-rose-200 text-[11px] font-extrabold text-rose-700">
+                          โหลดจาก JSON {basePoolBySource.length} ข้อ
+                        </span>
+                      </div>
+                      {activeOnet2568Info.availableSets.length > 1 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {activeOnet2568Info.availableSets.map((setItem) => {
+                            const sCount = activeOnet2568Info.questions.filter(
+                              (q) => q.examSetId === setItem.id
+                            ).length;
+                            const isActive = activeTargetSetId === setItem.id;
+                            return (
+                              <button
+                                key={setItem.id}
+                                type="button"
+                                onClick={() => setSelectedExamSetId(setItem.id)}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                                  isActive
+                                    ? 'bg-rose-600 text-white border-rose-600'
+                                    : 'bg-white text-rose-800 border-rose-200 hover:bg-rose-100'
+                                }`}
+                              >
+                                {setItem.title} ({sCount} ข้อ)
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {basePoolBySource.length > 0 ? (
+                        <div className="space-y-2">
+                          <p className="text-xs text-rose-800">
+                            ใช้ข้อสอบจริง O-NET ปีการศึกษา 2568 จำนวน {basePoolBySource.length} ข้อ จัดเรียงตามข้อสอบจริงตั้งแต่ข้อ 1–{basePoolBySource.length} พร้อมเนื้อเรื่อง บทสนทนา รูปภาพ และตัวเลือกตามต้นฉบับทุกประการ (จับเวลา {effectiveTargetDurationMinutes} นาที)
+                          </p>
+                          {isEng2568Active && (
+                            <div className="rounded-xl bg-white/90 border border-rose-200 p-3 text-xs text-rose-950 space-y-1.5">
+                              <div className="font-extrabold text-rose-800">
+                                เกณฑ์คะแนนหลัก O-NET ภาษาอังกฤษ ปี 2568 (เต็ม 100.00 คะแนน • เวลา 90 นาที):
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] text-slate-700">
+                                <div>• <strong>ข้อละ {ONET_2568_ENG_POINTS_PER_ITEM} คะแนนเท่ากันทุกข้อ</strong> (ไม่มีติดลบ)</div>
+                                <div>• สูตร: จำนวนข้อที่ทำถูก × {ONET_2568_ENG_POINTS_PER_ITEM} (ทศนิยม 2 ตำแหน่ง)</div>
+                                <div>• ปรนัย 4 ตัวเลือก 31 ข้อ = <strong>96.875 คะแนน</strong></div>
+                                <div>• เรียงลำดับ (ข้อ 10) 1 ข้อ = <strong>3.125 คะแนน</strong> (ต้องเรียง D-A-B-C-F-E ถูกครบทุกตำแหน่ง ผิด 1 ตำแหน่งได้ 0)</div>
+                              </div>
+                              <div className="pt-1 border-t border-rose-100 text-[11px] text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5">
+                                <span><strong>Part 1</strong> Listening &amp; Speaking (1–9): 28.125</span>
+                                <span><strong>Part 2</strong> Reading (10–23): 43.75</span>
+                                <span><strong>Part 3</strong> Writing (24–32): 28.125</span>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5 font-semibold">
+                          ยังไม่มีไฟล์ JSON ข้อสอบ O-NET 2568 สำหรับวิชา{getSubjectObj(selectedSubject).name} — ครูสามารถนำเข้าไฟล์ JSON ได้ที่เมนู &ldquo;การจัดการฐานข้อมูลข้อสอบ&rdquo;
+                        </p>
+                      )}
                     </div>
                   ) : (
                     <>
                       <div className="text-xs font-bold text-slate-600 mb-2">
-                        เลือกชุดข้อสอบจริง O-NET ปี 66–68 หรือ Pre O-NET ปี 69:
+                        เลือกชุดข้อสอบจริง O-NET ปี 66–67, Pre O-NET ปี 69 หรือชุดข้อสอบที่ครูเชื่อมจากฐานข้อมูล:
                       </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         {[
                           {
                             id: 'SET-REAL-2566',
                             badge: 'ข้อสอบจริง สทศ.',
                             badgeClass: 'bg-rose-100 text-rose-700 border-rose-200',
                             title: 'ข้อสอบจริง O-NET ปี 2566',
-                            desc: `อ้างอิงข้อสอบจริง ปีการศึกษา 2566 (${getOnetOfficialSpecForYear('2566', selectedSubject)?.totalQuestions ?? officialQuestionCount} ข้อ)`,
+                            desc: `อ้างอิงข้อสอบจริง ปี 2566 (${getOnetOfficialSpecForYear('2566', selectedSubject)?.totalQuestions ?? officialQuestionCount} ข้อ)`,
                           },
                           {
                             id: 'SET-REAL-2567',
                             badge: 'ข้อสอบจริง สทศ.',
                             badgeClass: 'bg-rose-100 text-rose-700 border-rose-200',
                             title: 'ข้อสอบจริง O-NET ปี 2567',
-                            desc: `อ้างอิงข้อสอบจริง ปีการศึกษา 2567 (${getOnetOfficialSpecForYear('2567', selectedSubject)?.totalQuestions ?? officialQuestionCount} ข้อ)`,
-                          },
-                          {
-                            id: 'SET-REAL-2568',
-                            badge: 'ข้อสอบจริง สทศ. ล่าสุด',
-                            badgeClass: 'bg-rose-600 text-white border-rose-600',
-                            title: 'ข้อสอบจริง O-NET ปี 2568',
-                            desc: `อ้างอิงข้อสอบจริง ปีการศึกษา 2568 (${getOnetOfficialSpecForYear('2568', selectedSubject)?.totalQuestions ?? officialQuestionCount} ข้อ)`,
+                            desc: `อ้างอิงข้อสอบจริง ปี 2567 (${getOnetOfficialSpecForYear('2567', selectedSubject)?.totalQuestions ?? officialQuestionCount} ข้อ)`,
                           },
                           {
                             id: 'SET-PRE-2569',
                             badge: 'Pre O-NET ปี 69',
                             badgeClass: 'bg-amber-100 text-amber-800 border-amber-300',
                             title: 'ข้อสอบ Pre O-NET ปี 2569',
-                            desc: `อ้างอิงมาตรฐาน/ตัวชี้วัด O-NET 66–68 (${getOnetOfficialSpecForYear('2569', selectedSubject)?.totalQuestions ?? officialQuestionCount} ข้อ)`,
+                            desc: `อ้างอิงมาตรฐาน O-NET (${getOnetOfficialSpecForYear('2569', selectedSubject)?.totalQuestions ?? officialQuestionCount} ข้อ)`,
                           },
-                        ].map((menuBtn) => {
-                          const countInSet = questions.filter(
-                            (q) => q.subject === selectedSubject && q.examSetId === menuBtn.id
-                          ).length;
-                          const isSelected = selectedExamSetId === menuBtn.id;
+                        ]
+                          .filter((menuBtn) => !getExamSetObj(menuBtn.id).hiddenFromStudent)
+                          .map((menuBtn) => {
+                            const countInSet = questions.filter(
+                              (q) => q.subject === selectedSubject && q.examSetId === menuBtn.id
+                            ).length;
+                            const isSelected = selectedExamSetId === menuBtn.id;
 
-                          return (
-                            <button
-                              key={menuBtn.id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedExamSetId(menuBtn.id);
-                                setExamFormatMode('mixed');
-                              }}
-                              className={`p-4 rounded-2xl border-2 text-left transition-all ${
-                                isSelected
-                                  ? 'border-indigo-600 bg-indigo-50/80 shadow-sm ring-1 ring-indigo-200'
-                                  : 'border-slate-200 hover:border-indigo-300 bg-white'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-2 mb-1.5">
-                                <span className={`px-2 py-0.5 rounded-md border text-[10px] font-extrabold ${menuBtn.badgeClass}`}>
-                                  {menuBtn.badge}
-                                </span>
-                                <span className="text-[11px] font-bold text-slate-500">
-                                  คลัง {countInSet} ข้อ
-                                </span>
-                              </div>
-                              <div className="font-extrabold text-sm text-slate-900">{menuBtn.title}</div>
-                              <div className="text-xs text-slate-500 mt-0.5">{menuBtn.desc}</div>
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      {/* แสดงชุดเพิ่มเติมหากครูสร้างเพิ่มนอกเหนือชุดหลัก */}
-                      {examSets.filter(
-                        (s) =>
-                          !['SET-TEACHER-PRACTICE', 'SET-REAL-2566', 'SET-REAL-2567', 'SET-REAL-2568', 'SET-PRE-2569'].includes(
-                            s.id
-                          )
-                      ).length > 0 && (
-                        <div className="mt-3 flex flex-wrap gap-2">
-                          {examSets
-                            .filter(
-                              (s) =>
-                                ![
-                                  'SET-TEACHER-PRACTICE',
-                                  'SET-REAL-2566',
-                                  'SET-REAL-2567',
-                                  'SET-REAL-2568',
-                                  'SET-PRE-2569',
-                                ].includes(s.id)
-                            )
-                            .map((extraSet) => (
+                            return (
                               <button
-                                key={extraSet.id}
+                                key={menuBtn.id}
                                 type="button"
-                                onClick={() => setSelectedExamSetId(extraSet.id)}
-                                className={`px-3 py-2 rounded-xl border text-xs font-bold transition-all ${
-                                  selectedExamSetId === extraSet.id
-                                    ? 'border-indigo-600 bg-indigo-50 text-indigo-800'
-                                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                                onClick={() => {
+                                  setSelectedExamSetId(menuBtn.id);
+                                  setExamFormatMode('mixed');
+                                }}
+                                className={`p-4 rounded-2xl border-2 text-left transition-all ${
+                                  isSelected
+                                    ? 'border-indigo-600 bg-indigo-50/80 shadow-sm ring-1 ring-indigo-200'
+                                    : 'border-slate-200 hover:border-indigo-300 bg-white'
                                 }`}
                               >
-                                {extraSet.title}
+                                <div className="flex items-center justify-between gap-2 mb-1.5">
+                                  <span className={`px-2 py-0.5 rounded-md border text-[10px] font-extrabold ${menuBtn.badgeClass}`}>
+                                    {menuBtn.badge}
+                                  </span>
+                                  <span className="text-[11px] font-bold text-slate-500">
+                                    คลัง {countInSet} ข้อ
+                                  </span>
+                                </div>
+                                <div className="font-extrabold text-sm text-slate-900">{menuBtn.title}</div>
+                                <div className="text-xs text-slate-500 mt-0.5">{menuBtn.desc}</div>
                               </button>
-                            ))}
+                            );
+                          })}
+                      </div>
+
+                      {/* แสดงชุดข้อสอบจริง O-NET ที่ครูสร้าง/นำเข้าจาก JSON เพิ่มเติม (เฉพาะชุดที่เปิดแสดงให้นักเรียน) */}
+                      {examSets.filter(
+                        (s) =>
+                          !s.hiddenFromStudent &&
+                          ![
+                            'SET-TEACHER-PRACTICE',
+                            'SET-REAL-2566',
+                            'SET-REAL-2567',
+                            'SET-REAL-2568',
+                            'SET-PRE-2569',
+                          ].includes(s.id) &&
+                          String(s.year).trim() !== '2568' &&
+                          (s.category === 'real_onet' || s.category === 'pre_onet' || s.category === 'custom') &&
+                          (s.subject === selectedSubject ||
+                            questions.some((q) => q.examSetId === s.id && q.subject === selectedSubject))
+                      ).length > 0 && (
+                        <div className="mt-4 pt-3 border-t border-slate-200 space-y-2">
+                          <div className="text-xs font-bold text-violet-800">
+                            ข้อสอบจริง O-NET อื่นๆ ที่ครูเชื่อมจากฐานข้อมูล (วิชา{getSubjectObj(selectedSubject).name}):
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            {examSets
+                              .filter(
+                                (s) =>
+                                  !s.hiddenFromStudent &&
+                                  ![
+                                    'SET-TEACHER-PRACTICE',
+                                    'SET-REAL-2566',
+                                    'SET-REAL-2567',
+                                    'SET-REAL-2568',
+                                    'SET-PRE-2569',
+                                  ].includes(s.id) &&
+                                  String(s.year).trim() !== '2568' &&
+                                  (s.category === 'real_onet' || s.category === 'pre_onet' || s.category === 'custom') &&
+                                  (s.subject === selectedSubject ||
+                                    questions.some((q) => q.examSetId === s.id && q.subject === selectedSubject))
+                              )
+                              .map((extraSet) => {
+                                const subCount = questions.filter(
+                                  (q) => q.examSetId === extraSet.id && q.subject === selectedSubject
+                                ).length;
+                                return (
+                                  <button
+                                    key={extraSet.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedExamSetId(extraSet.id);
+                                      setExamFormatMode('mixed');
+                                    }}
+                                    className={`p-3.5 rounded-2xl border-2 text-left transition-all ${
+                                      selectedExamSetId === extraSet.id
+                                        ? 'border-violet-600 bg-violet-50/80 shadow-sm ring-1 ring-violet-200'
+                                        : 'border-slate-200 bg-white hover:border-violet-300'
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-2 mb-1">
+                                      <span className="px-2 py-0.5 rounded-md border bg-rose-100 text-rose-700 border-rose-200 text-[10px] font-extrabold">
+                                        {extraSet.year === '2569'
+                                          ? 'Pre O-NET ปี 69 (JSON)'
+                                          : `ข้อสอบจริง O-NET ปี ${extraSet.year} (JSON)`}
+                                      </span>
+                                      <span className="text-[11px] font-bold text-slate-600">
+                                        {subCount} ข้อ
+                                      </span>
+                                    </div>
+                                    <div className="font-extrabold text-sm text-slate-900">
+                                      {extraSet.title}
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                          </div>
                         </div>
                       )}
                     </>
@@ -2949,76 +3877,91 @@ export function ONETPrepSystem() {
                   </div>
                 </div>
 
-                {/* 2. เลือกรูปแบบข้อสอบที่หลากหลาย */}
+                {/* 2. เลือกรูปแบบข้อสอบ */}
                 <div>
                   <label className="block text-sm font-bold text-slate-800 mb-3">
-                    2. เลือกรูปแบบข้อสอบ (Multiple Choice / Dropdown / Drag &amp; Drop {studentExamMode === 'real' ? '/ รูปแบบ O-NET' : ''})
+                    {studentExamMode === 'onet2568'
+                      ? '2. รูปแบบข้อสอบ (ยกมาจากข้อสอบจริง O-NET 2568 ทุกประการ)'
+                      : `2. เลือกรูปแบบข้อสอบ (Multiple Choice / Dropdown / Drag & Drop ${studentExamMode === 'real' ? '/ รูปแบบ O-NET' : ''})`}
                   </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {[
-                      {
-                        id: 'mixed' as const,
-                        title:
-                          studentExamMode === 'practice'
-                            ? 'ผสมผสานตามที่ครูสร้าง (แนะนำ)'
-                            : 'ผสมผสานทุกรูปแบบตามจริง (แนะนำ)',
-                        desc:
-                          studentExamMode === 'practice'
-                            ? 'จัดครบ 20 ข้อจากคลังฝึกฝนที่ครูสร้าง (Multiple Choice + Dropdown + Drag & Drop)'
-                            : 'จัดข้อสอบให้ครบจำนวนและรูปแบบตามชุดข้อสอบจริงหรือ Pre O-NET ที่เลือก',
-                      },
-                      {
-                        id: 'mc' as const,
-                        title: 'ปรนัย 4 ตัวเลือก (Multiple Choice)',
-                        desc: 'เน้นฝึกข้อสอบปรนัย 4 ตัวเลือกมาตรฐาน สทศ.',
-                      },
-                      {
-                        id: 'dropdown' as const,
-                        title: 'เลือกเติมคำในช่องว่าง (Dropdown)',
-                        desc: 'ฝึกวิเคราะห์บริบทและเลือกคำตอบเติมในประโยค/สมการ',
-                      },
-                      {
-                        id: 'dnd' as const,
-                        title: 'ลากวางจับคู่สัมพันธ์ (Drag & Drop)',
-                        desc: 'ฝึกลากวางจับคู่สูตร คำศัพท์ และหลักการให้สัมพันธ์กัน',
-                      },
-                      ...(studentExamMode === 'real'
-                        ? [
-                            {
-                              id: 'onet68_special' as const,
-                              title: 'เฉพาะรูปแบบเฉพาะ O-NET',
-                              desc: 'ระบายตัวเลข • ถูก-ผิด • เรียงลำดับ • เชิงซ้อน • อัตนัย 30.1/30.2',
-                            },
-                          ]
-                        : []),
-                    ].map((fmt) => (
-                      <button
-                        key={fmt.id}
-                        type="button"
-                        onClick={() => setExamFormatMode(fmt.id)}
-                        className={`p-3.5 rounded-2xl border-2 text-left transition-all ${
-                          examFormatMode === fmt.id
-                            ? 'border-indigo-600 bg-indigo-50/70 shadow-sm'
-                            : 'border-slate-200 hover:border-slate-300'
-                        }`}
-                      >
-                        <div className="font-extrabold text-sm text-slate-900">{fmt.title}</div>
-                        <div className="text-xs text-slate-500 mt-0.5">{fmt.desc}</div>
-                      </button>
-                    ))}
-                  </div>
+                  {studentExamMode === 'onet2568' ? (
+                    <div className="p-4 rounded-2xl border-2 border-rose-500 bg-rose-50/50 space-y-1">
+                      <div className="font-extrabold text-sm text-rose-950">
+                        เรียงตามต้นฉบับข้อสอบจริง O-NET ปีการศึกษา 2568 (ครบทั้ง {basePoolBySource.length} ข้อ)
+                      </div>
+                      <div className="text-xs text-rose-800">
+                        ระบบจะแสดงข้อสอบเรียงตามลำดับข้อจริงตั้งแต่ข้อ 1 ถึงข้อ {basePoolBySource.length} พร้อมรูปแบบคำถามจริง (ปรนัย / Dropdown / เรียงลำดับ / รูปภาพประกอบ) โดยไม่สุ่มสลับและไม่นำข้อสอบจากชุดอื่นมาปะปน
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {[
+                          {
+                            id: 'mixed' as const,
+                            title:
+                              studentExamMode === 'practice'
+                                ? 'ผสมผสานตามที่ครูสร้าง (แนะนำ)'
+                                : 'ผสมผสานทุกรูปแบบตามจริง (แนะนำ)',
+                            desc:
+                              studentExamMode === 'practice'
+                                ? 'จัดครบ 20 ข้อจากคลังแนวข้อสอบที่ครูสร้าง (Multiple Choice + Dropdown + Drag & Drop)'
+                                : 'จัดข้อสอบให้ครบจำนวนและรูปแบบตามชุดข้อสอบจริงหรือ Pre O-NET ที่เลือก',
+                          },
+                          {
+                            id: 'mc' as const,
+                            title: 'ปรนัย 4 ตัวเลือก (Multiple Choice)',
+                            desc: 'เน้นฝึกข้อสอบปรนัย 4 ตัวเลือกมาตรฐาน สทศ.',
+                          },
+                          {
+                            id: 'dropdown' as const,
+                            title: 'เลือกเติมคำในช่องว่าง (Dropdown)',
+                            desc: 'ฝึกวิเคราะห์บริบทและเลือกคำตอบเติมในประโยค/สมการ',
+                          },
+                          {
+                            id: 'dnd' as const,
+                            title: 'ลากวางจับคู่สัมพันธ์ (Drag & Drop)',
+                            desc: 'ฝึกลากวางจับคู่สูตร คำศัพท์ และหลักการให้สัมพันธ์กัน',
+                          },
+                          ...(studentExamMode === 'real'
+                            ? [
+                                {
+                                  id: 'onet68_special' as const,
+                                  title: 'เฉพาะรูปแบบเฉพาะ O-NET',
+                                  desc: 'ระบายตัวเลข • ถูก-ผิด • เรียงลำดับ • เชิงซ้อน • อัตนัย 30.1/30.2',
+                                },
+                              ]
+                            : []),
+                        ].map((fmt) => (
+                          <button
+                            key={fmt.id}
+                            type="button"
+                            onClick={() => setExamFormatMode(fmt.id)}
+                            className={`p-3.5 rounded-2xl border-2 text-left transition-all ${
+                              examFormatMode === fmt.id
+                                ? 'border-indigo-600 bg-indigo-50/70 shadow-sm'
+                                : 'border-slate-200 hover:border-slate-300'
+                            }`}
+                          >
+                            <div className="font-extrabold text-sm text-slate-900">{fmt.title}</div>
+                            <div className="text-xs text-slate-500 mt-0.5">{fmt.desc}</div>
+                          </button>
+                        ))}
+                      </div>
 
-                  <label className="mt-3 flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={mixDiverseFromSubject}
-                      onChange={(e) => setMixDiverseFromSubject(e.target.checked)}
-                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                    />
-                    <span>
-                      หากชุดที่เลือกยังไม่มีรูปแบบที่ต้องการ ให้ดึงข้อสอบวิชาเดียวกันมาเสริมให้ครบอัตโนมัติ
-                    </span>
-                  </label>
+                      <label className="mt-3 flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={mixDiverseFromSubject}
+                          onChange={(e) => setMixDiverseFromSubject(e.target.checked)}
+                          className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                        />
+                        <span>
+                          หากชุดที่เลือกยังไม่มีรูปแบบที่ต้องการ ให้ดึงข้อสอบวิชาเดียวกันมาเสริมให้ครบอัตโนมัติ
+                        </span>
+                      </label>
+                    </>
+                  )}
                 </div>
 
                 {/* 3. จำนวนข้อสอบและเวลาสอบ */}
@@ -3026,43 +3969,69 @@ export function ONETPrepSystem() {
                   <label className="block text-sm font-bold text-slate-800 mb-3">
                     {studentExamMode === 'practice'
                       ? `3. จำนวนข้อสอบและเวลาสอบ (ระบบกำหนด ${PRACTICE_EXAM_QUESTION_COUNT} ข้อ • ${PRACTICE_EXAM_DURATION_MINUTES} นาที)`
-                      : '3. จำนวนข้อสอบและเวลาสอบ (อ้างอิงจำนวนข้อตามข้อสอบจริง สทศ. • จับเวลา 1 ชั่วโมง)'}
+                      : studentExamMode === 'onet2568'
+                      ? `3. จำนวนข้อสอบและเวลาสอบ (ตามข้อสอบจริง O-NET 2568 จากไฟล์ JSON • จับเวลา ${effectiveTargetDurationMinutes} นาที)`
+                      : `3. จำนวนข้อสอบและเวลาสอบ (อ้างอิงจำนวนข้อตามข้อสอบจริง สทศ. • จับเวลา ${effectiveTargetDurationMinutes} นาที)`}
                   </label>
                   <div
                     className={`p-4 rounded-2xl border-2 flex flex-wrap items-center justify-between gap-3 ${
                       studentExamMode === 'practice'
                         ? 'border-emerald-600 bg-emerald-50/70'
+                        : studentExamMode === 'onet2568'
+                        ? 'border-rose-600 bg-rose-50/70'
                         : 'border-indigo-600 bg-indigo-50/70'
                     }`}
                   >
                     <div>
                       <div
                         className={`text-base font-extrabold ${
-                          studentExamMode === 'practice' ? 'text-emerald-900' : 'text-indigo-900'
+                          studentExamMode === 'practice'
+                            ? 'text-emerald-900'
+                            : studentExamMode === 'onet2568'
+                            ? 'text-rose-900'
+                            : 'text-indigo-900'
                         }`}
                       >
                         {studentExamMode === 'practice'
                           ? `จำนวน ${PRACTICE_EXAM_QUESTION_COUNT} ข้อ • จับเวลา ${PRACTICE_EXAM_DURATION_MINUTES} นาที`
-                          : `จำนวน ${officialQuestionCount} ข้อ • จับเวลา 1 ชั่วโมง (60 นาที)`}
+                          : isEng2568Active
+                          ? `จำนวน ${effectiveTargetQuestionCount} ข้อ • จับเวลา 90 นาที (1 ชั่วโมง 30 นาที) • คะแนนเต็ม 100.00`
+                          : `จำนวน ${effectiveTargetQuestionCount} ข้อ • จับเวลา ${effectiveTargetDurationMinutes} นาที`}
                       </div>
                       <div
                         className={`text-xs font-semibold mt-0.5 ${
-                          studentExamMode === 'practice' ? 'text-emerald-700' : 'text-indigo-700'
+                          studentExamMode === 'practice'
+                            ? 'text-emerald-700'
+                            : studentExamMode === 'onet2568'
+                            ? 'text-rose-700'
+                            : 'text-indigo-700'
                         }`}
                       >
                         {studentExamMode === 'practice'
-                          ? `ข้อสอบฝึกฝนที่ครูเลือกสร้างจากฐานข้อมูล วิชา${getSubjectObj(selectedSubject).name}`
+                          ? `แนวข้อสอบจากคลังที่ครูสร้าง วิชา${getSubjectObj(selectedSubject).name}`
+                          : studentExamMode === 'onet2568'
+                          ? `${activeOnet2568Info.setTitle} • วิชา${getSubjectObj(selectedSubject).name} (จากไฟล์ JSON)`
+                          : isTeacherJsonRealSet
+                          ? `${activeSelectedSetObj.title} • วิชา${getSubjectObj(selectedSubject).name} (JSON)`
                           : activeOfficialSpec?.summaryText ||
                             `อ้างอิงจำนวนข้อสอบจริงวิชา${getSubjectObj(selectedSubject).name}`}
                       </div>
                     </div>
                     <span
                       className={`px-3 py-1 rounded-xl text-white text-xs font-extrabold shrink-0 ${
-                        studentExamMode === 'practice' ? 'bg-emerald-600' : 'bg-indigo-600'
+                        studentExamMode === 'practice'
+                          ? 'bg-emerald-600'
+                          : studentExamMode === 'onet2568' || isTeacherJsonRealSet
+                          ? 'bg-rose-600'
+                          : 'bg-indigo-600'
                       }`}
                     >
                       {studentExamMode === 'practice'
-                        ? 'โหมดฝึกฝน (20 ข้อ / 40 นาที)'
+                        ? 'แนวข้อสอบ (20 ข้อ / 40 นาที)'
+                        : studentExamMode === 'onet2568'
+                        ? `O-NET 2568 (${effectiveTargetQuestionCount} ข้อ / ${effectiveTargetDurationMinutes} นาที)`
+                        : isTeacherJsonRealSet
+                        ? `O-NET จริง ปี ${activeExamYear} (${effectiveTargetQuestionCount} ข้อ)`
                         : activeExamYear === '2569'
                         ? 'Pre O-NET ปี 69'
                         : `O-NET จริง ปี ${activeExamYear}`}
@@ -3070,35 +4039,56 @@ export function ONETPrepSystem() {
                   </div>
                 </div>
 
-                {availablePoolForSetup.length === 0 && examFormatMode !== 'mixed' && (
+                {availablePoolForSetup.length === 0 && studentExamMode !== 'onet2568' && (
                   <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
                     <span>
-                      ชุดข้อสอบที่เลือกยังไม่มีข้อสอบในรูปแบบที่กรองไว้ กรุณากดสลับเป็นแบบผสมผสานเพื่อเข้าทำข้อสอบชุดนี้
+                      {examFormatMode !== 'mixed'
+                        ? 'ชุดข้อสอบที่เลือกยังไม่มีข้อสอบในรูปแบบที่กรองไว้ กรุณากดสลับเป็นแบบผสมผสานเพื่อเข้าทำข้อสอบชุดนี้'
+                        : 'ยังไม่มีข้อสอบในชุดที่เลือก (คลังข้อสอบในเครื่องหรือ Google Sheets ว่างอยู่) กดปุ่มเพื่อเติมข้อสอบมาตรฐานและเข้าทำทันที'}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setExamFormatMode('mixed')}
-                      className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold shrink-0"
-                    >
-                      ใช้รูปแบบผสมผสาน (เข้าทำได้ทันที)
-                    </button>
+                    <div className="flex flex-wrap gap-2 shrink-0">
+                      {examFormatMode !== 'mixed' && (
+                        <button
+                          type="button"
+                          onClick={() => setExamFormatMode('mixed')}
+                          className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold"
+                        >
+                          ใช้รูปแบบผสมผสาน (เข้าทำได้ทันที)
+                        </button>
+                      )}
+                      {basePoolBySource.length === 0 && (
+                        <button
+                          type="button"
+                          onClick={handleEnsureStarterQuestionsForSetup}
+                          className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold"
+                        >
+                          เติมข้อสอบมาตรฐานเข้าคลังทันที
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
 
                 <button
+                  type="button"
                   onClick={startExamSession}
-                  disabled={availablePoolForSetup.length === 0}
-                  className={`w-full py-4 rounded-2xl text-white font-extrabold text-base shadow-lg transition-all flex items-center justify-center gap-2 disabled:bg-slate-300 ${
-                    studentExamMode === 'practice'
+                  className={`w-full py-4 rounded-2xl text-white font-extrabold text-base shadow-lg transition-all flex items-center justify-center gap-2 ${
+                    availablePoolForSetup.length === 0
+                      ? 'bg-slate-400 hover:bg-slate-500 shadow-none'
+                      : studentExamMode === 'practice'
                       ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-200'
+                      : studentExamMode === 'onet2568'
+                      ? 'bg-rose-600 hover:bg-rose-700 shadow-rose-200'
                       : 'bg-indigo-600 hover:bg-indigo-700 shadow-indigo-200'
                   }`}
                 >
                   <Clock className="w-5 h-5" />
                   <span>
                     {studentExamMode === 'practice'
-                      ? `เริ่มฝึกฝนจับเวลา ${PRACTICE_EXAM_DURATION_MINUTES} นาที (${PRACTICE_EXAM_QUESTION_COUNT} ข้อ)`
-                      : `เริ่มจับเวลา 1 ชั่วโมง และทำข้อสอบ (${officialQuestionCount} ข้อ)`}
+                      ? `เริ่มฝึกทำข้อสอบจับเวลา ${PRACTICE_EXAM_DURATION_MINUTES} นาที (${PRACTICE_EXAM_QUESTION_COUNT} ข้อ)`
+                      : studentExamMode === 'onet2568'
+                      ? `เริ่มทำข้อสอบ O-NET 2568 จับเวลา ${effectiveTargetDurationMinutes} นาที (${effectiveTargetQuestionCount} ข้อ)`
+                      : `เริ่มจับเวลา ${effectiveTargetDurationMinutes} นาที และทำข้อสอบ (${effectiveTargetQuestionCount} ข้อ)`}
                   </span>
                 </button>
               </div>
@@ -3106,6 +4096,22 @@ export function ONETPrepSystem() {
           )}
 
           {/* ---------------- VIEW 3: ACTIVE EXAM INTERFACE ---------------- */}
+          {studentView === 'exam' && examQuestions.length === 0 && (
+            <div className="max-w-xl mx-auto bg-white rounded-3xl border border-slate-200 p-8 text-center space-y-4 shadow-sm">
+              <div className="text-lg font-extrabold text-slate-900">ไม่พบรายการข้อสอบในรอบสอบนี้</div>
+              <p className="text-sm text-slate-500">
+                กรุณากลับไปหน้าตั้งค่าการสอบเพื่อเลือกชุดข้อสอบหรือเติมข้อสอบมาตรฐานเข้าคลัง
+              </p>
+              <button
+                type="button"
+                onClick={() => setStudentView('setup')}
+                className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold"
+              >
+                กลับไปหน้าตั้งค่าการสอบ
+              </button>
+            </div>
+          )}
+
           {studentView === 'exam' && examQuestions.length > 0 && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-8 space-y-4">
@@ -3119,8 +4125,10 @@ export function ONETPrepSystem() {
                       <div className="text-xs text-slate-500">
                         ข้อที่ {currentQIndex + 1} จาก {examQuestions.length} ข้อ •{' '}
                         {totalExamTimeSec === PRACTICE_EXAM_DURATION_SECONDS
-                          ? `โหมดฝึกฝน (จับเวลา ${PRACTICE_EXAM_DURATION_MINUTES} นาที)`
-                          : 'ข้อสอบจริง/Pre O-NET (จับเวลา 1 ชั่วโมง/วิชา)'}
+                          ? `ฝึกทำข้อสอบจากแนวข้อสอบ (จับเวลา ${PRACTICE_EXAM_DURATION_MINUTES} นาที)`
+                          : studentExamMode === 'onet2568'
+                          ? `ข้อสอบ O-NET 2568 (จับเวลา ${Math.round(totalExamTimeSec / 60)} นาที${selectedSubject === 'eng' ? ' • ข้อละ 3.125 คะแนน' : ''})`
+                          : `ข้อสอบจริง/Pre O-NET (จับเวลา ${Math.round(totalExamTimeSec / 60)} นาที/วิชา)`}
                       </div>
                     </div>
                   </div>
@@ -3145,7 +4153,7 @@ export function ONETPrepSystem() {
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="bg-indigo-600 text-white text-xs font-extrabold px-3 py-1 rounded-lg">
-                            ข้อที่ {currentQIndex + 1}
+                            ข้อที่ {currentQ.itemNumber || currentQIndex + 1}
                           </span>
                           <span className={`text-xs font-bold px-2.5 py-1 rounded-lg border ${catMeta.badgeClass}`}>
                             {setObj.title}
@@ -3173,28 +4181,55 @@ export function ONETPrepSystem() {
                         {currentQ.question}
                       </div>
 
+                      {currentQ.questionImage && (
+                        <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3 inline-block max-w-full">
+                          <img
+                            src={currentQ.questionImage}
+                            alt={`รูปประกอบคำถามข้อที่ ${currentQIndex + 1}`}
+                            onClick={() => setExamImageLightbox(currentQ.questionImage || null)}
+                            className="max-h-72 max-w-full rounded-xl object-contain bg-white cursor-zoom-in mx-auto"
+                          />
+                          <div className="text-[11px] text-slate-400 text-center mt-1.5">
+                            คลิกที่รูปภาพเพื่อขยายดูขนาดใหญ่
+                          </div>
+                        </div>
+                      )}
+
                       {currentQ.type === 'mc' && (
                         <div className="space-y-3">
                           {(currentQ.options || []).map((opt, oIdx) => {
-                            const thaiLabels = ['ก', 'ข', 'ค', 'ง'];
+                            const choiceLabels =
+                              currentQ.subject === 'eng'
+                                ? ['A', 'B', 'C', 'D', 'E']
+                                : ['ก', 'ข', 'ค', 'ง', 'จ'];
                             const selected = currentAns === oIdx;
+                            const optImg = currentQ.optionImages?.[oIdx];
                             return (
                               <button
                                 key={oIdx}
                                 type="button"
                                 onClick={() => setUserAnswers(prev => ({ ...prev, [currentQIndex]: oIdx }))}
-                                className={`w-full text-left p-4 rounded-2xl border-2 transition-all flex items-center gap-3.5 ${
+                                className={`w-full text-left p-4 rounded-2xl border-2 transition-all flex items-start gap-3.5 ${
                                   selected
                                     ? 'border-indigo-600 bg-indigo-50/70 text-indigo-950 shadow-sm'
                                     : 'border-slate-200 hover:border-indigo-300 hover:bg-slate-50 text-slate-700'
                                 }`}
                               >
-                                <span className={`w-8 h-8 rounded-xl flex items-center justify-center font-extrabold text-sm shrink-0 ${
+                                <span className={`w-8 h-8 rounded-xl flex items-center justify-center font-extrabold text-sm shrink-0 mt-0.5 ${
                                   selected ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600'
                                 }`}>
-                                  {thaiLabels[oIdx]}
+                                  {choiceLabels[oIdx] || oIdx + 1}
                                 </span>
-                                <span className="font-medium text-sm sm:text-base">{opt}</span>
+                                <div className="flex-1 space-y-2">
+                                  {opt && <div className="font-medium text-sm sm:text-base">{opt}</div>}
+                                  {optImg && (
+                                    <img
+                                      src={optImg}
+                                      alt={`รูปตัวเลือก ${choiceLabels[oIdx] || oIdx + 1}`}
+                                      className="max-h-40 rounded-xl border border-slate-200 bg-white p-1 object-contain"
+                                    />
+                                  )}
+                                </div>
                               </button>
                             );
                           })}
@@ -3279,7 +4314,7 @@ export function ONETPrepSystem() {
                         ) : (
                           <button
                             type="button"
-                            onClick={() => setShowSubmitConfirm(true)}
+                            onClick={handleRequestSubmitExam}
                             className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold flex items-center gap-1.5 shadow-sm"
                           >
                             <CheckCircle2 className="w-4 h-4" />
@@ -3330,22 +4365,116 @@ export function ONETPrepSystem() {
                     })}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setShowSubmitConfirm(true)}
-                    className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-md transition-all"
-                  >
-                    ส่งข้อสอบและดูผลคะแนน
-                  </button>
+                  <div className="space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={handleRequestSubmitExam}
+                      className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-md transition-all"
+                    >
+                      ส่งข้อสอบและดูผลคะแนน
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleRequestBackToHomeFromExam}
+                      className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs border border-slate-200 transition-all flex items-center justify-center gap-1.5"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                      <span>หน้าหลักและเลือกวิชาสอบ</span>
+                    </button>
+                  </div>
                 </div>
               </div>
+
+              {showIncompleteSubmitAlert && (
+                <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                  <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 border border-amber-200">
+                    <div className="flex items-center gap-3">
+                      <div className="w-11 h-11 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                        <XCircle className="w-6 h-6" />
+                      </div>
+                      <div>
+                        <h3 className="text-lg font-extrabold text-slate-900">โปรดทำข้อสอบให้เสร็จสมบูรณ์</h3>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          ไม่สามารถส่งข้อสอบได้เนื่องจากยังทำข้อสอบไม่ครบทุกข้อ
+                        </p>
+                      </div>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-950 font-semibold">
+                      คุณทำข้อสอบไปแล้ว <strong>{examAnsweredCount}</strong> จากทั้งหมด{' '}
+                      <strong>{examQuestions.length}</strong> ข้อ (ยังไม่ได้ทำ{' '}
+                      <strong>{Math.max(0, examQuestions.length - examAnsweredCount)}</strong> ข้อ)
+                    </div>
+                    <div className="flex flex-col sm:flex-row justify-end gap-2.5 pt-2">
+                      <button
+                        type="button"
+                        onClick={handleRequestBackToHomeFromExam}
+                        className="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200"
+                      >
+                        กลับเมนู &ldquo;หน้าหลักและเลือกวิชาสอบ&rdquo;
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowIncompleteSubmitAlert(false);
+                          const firstUnansweredIdx = examQuestions.findIndex(
+                            (q, idx) => !hasStudentAnsweredQuestion(q, userAnswers[idx])
+                          );
+                          if (firstUnansweredIdx >= 0) {
+                            setCurrentQIndex(firstUnansweredIdx);
+                          }
+                        }}
+                        className="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold bg-indigo-600 hover:bg-indigo-700 text-white"
+                      >
+                        กลับไปทำข้อสอบต่อ
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {showExitExamConfirm && (
+                <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                  <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 border border-rose-200">
+                    <div className="flex items-center gap-3">
+                      <div className="w-11 h-11 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                        <Flag className="w-5 h-5" />
+                      </div>
+                      <h3 className="text-lg font-extrabold text-slate-900 leading-snug">
+                        การทำข้อสอบยังไม่เสร็จสมบูรณ์ ยืนยันกลับหน้าหลักใช่หรือไม่
+                      </h3>
+                    </div>
+                    <p className="text-xs sm:text-sm text-slate-600">
+                      หากกลับไปยังเมนู &ldquo;หน้าหลักและเลือกวิชาสอบ&rdquo; ตอนนี้ คำตอบที่ทำไว้ในรอบนี้จะยังไม่ถูกบันทึกคะแนน
+                    </p>
+                    <div className="flex justify-end gap-3 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowExitExamConfirm(false)}
+                        className="px-5 py-2.5 rounded-xl text-sm font-bold text-slate-700 bg-slate-100 hover:bg-slate-200"
+                      >
+                        ไม่ใช่
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleConfirmExitExamToHome}
+                        className="px-6 py-2.5 rounded-xl text-sm font-extrabold bg-rose-600 hover:bg-rose-700 text-white"
+                      >
+                        ใช่
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {showSubmitConfirm && (
                 <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
                   <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
                     <h3 className="text-xl font-extrabold text-slate-900">ยืนยันการส่งข้อสอบ?</h3>
                     <p className="text-sm text-slate-600">
-                      คุณทำข้อสอบไปแล้ว <strong>{Object.keys(userAnswers).length}</strong> จากทั้งหมด <strong>{examQuestions.length}</strong> ข้อ
+                      คุณทำข้อสอบไปแล้ว{' '}
+                      <strong>{examAnsweredCount}</strong>{' '}
+                      จากทั้งหมด <strong>{examQuestions.length}</strong> ข้อ
                     </p>
                     <div className="flex justify-end gap-3 pt-3">
                       <button
@@ -3363,6 +4492,21 @@ export function ONETPrepSystem() {
                         ยืนยันส่งคำตอบ
                       </button>
                     </div>
+                  </div>
+                </div>
+              )}
+
+              {examImageLightbox && (
+                <div
+                  onClick={() => setExamImageLightbox(null)}
+                  className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 cursor-zoom-out"
+                >
+                  <div className="max-w-4xl max-h-[90vh] bg-white rounded-2xl p-2 shadow-2xl">
+                    <img
+                      src={examImageLightbox}
+                      alt="ขยายรูปประกอบคำถาม"
+                      className="max-h-[85vh] max-w-full object-contain rounded-xl"
+                    />
                   </div>
                 </div>
               )}
@@ -3431,40 +4575,192 @@ export function ONETPrepSystem() {
                     />
                   )}
 
-                  <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-                    <div className="lg:col-span-7 space-y-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold">
-                          <span>สรุปผลการทดสอบ • วิชา{sub.name}</span>
-                        </div>
-                        <div className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-extrabold">
-                          <Flame className="w-3.5 h-3.5" />
-                          <span>ได้รับ +{earnedXp} XP</span>
-                        </div>
-                      </div>
-                      <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
-                        คะแนนของคุณ: {latestExamResult.score} / {latestExamResult.total} ({latestExamResult.percentage}%)
-                      </h2>
-                      <p className="text-sm text-slate-500">
-                        ผู้เข้าสอบ: <strong>{currentStudent.name}</strong> ({currentStudent.classroom}) • วันที่สอบ: {formatDateThai(latestExamResult.date)}
-                      </p>
-                    </div>
+                  {(() => {
+                    const isEng2568Result = isOnet2568EngScoringRule({
+                      subject: latestExamResult.subject,
+                      examSetId: latestExamResult.examSetId,
+                      examYear: setObj.year,
+                      examCategory: setObj.category,
+                      totalQuestions: latestExamResult.details.length,
+                      totalScore: latestExamResult.total,
+                    });
+                    const decPlaces = isEng2568Result ? 2 : 0;
+                    const scoreStr = formatOnetScoreDisplay(latestExamResult.score, decPlaces);
+                    const totalStr = formatOnetScoreDisplay(latestExamResult.total, decPlaces);
+                    const pctStr = isEng2568Result
+                      ? latestExamResult.percentage.toFixed(2)
+                      : String(latestExamResult.percentage);
 
-                    <div className="lg:col-span-5 grid grid-cols-3 gap-3">
-                      <div className="bg-indigo-600 text-white rounded-2xl p-4 text-center">
-                        <div className="text-xs text-indigo-100 mb-1">คะแนนที่ได้</div>
-                        <div className="text-2xl font-extrabold">{latestExamResult.score}/{latestExamResult.total}</div>
-                      </div>
-                      <div className="bg-slate-900 text-white rounded-2xl p-4 text-center">
-                        <div className="text-xs text-slate-300 mb-1">ร้อยละ</div>
-                        <div className="text-2xl font-extrabold">{latestExamResult.percentage}%</div>
-                      </div>
-                      <div className="bg-slate-100 text-slate-800 rounded-2xl p-4 text-center">
-                        <div className="text-xs text-slate-500 mb-1">เวลาที่ใช้</div>
-                        <div className="text-xl font-extrabold">{formatTime(latestExamResult.timeSpentSec)}</div>
-                      </div>
-                    </div>
-                  </div>
+                    const correctCount = latestExamResult.details.filter((d) => d.isCorrect).length;
+                    const mcStats = latestExamResult.details.reduce(
+                      (acc, d, i) => {
+                        const qItem = reviewQuestions[i];
+                        if (!qItem || qItem.type === 'mc') {
+                          acc.total += 1;
+                          if (d.isCorrect) acc.correct += 1;
+                        }
+                        return acc;
+                      },
+                      { correct: 0, total: 0 }
+                    );
+                    const q10SpecialStats = latestExamResult.details.reduce(
+                      (acc, d, i) => {
+                        const qItem = reviewQuestions[i];
+                        if (qItem?.type === 'dropdown' || qItem?.type === 'ordering') {
+                          acc.total += 1;
+                          if (d.isCorrect) acc.correct += 1;
+                        }
+                        return acc;
+                      },
+                      { correct: 0, total: 0 }
+                    );
+                    const partStats = ONET_2568_ENG_PARTS_SPEC.map((part) => {
+                      let correctInPart = 0;
+                      let totalInPart = 0;
+                      latestExamResult.details.forEach((d, i) => {
+                        const qItem = reviewQuestions[i];
+                        const itemNo = qItem?.itemNumber ?? i + 1;
+                        if (getOnet2568EngPartForItem(itemNo).id === part.id) {
+                          totalInPart += 1;
+                          if (d.isCorrect) correctInPart += 1;
+                        }
+                      });
+                      const earnedPart = correctInPart * ONET_2568_ENG_POINTS_PER_ITEM;
+                      return {
+                        ...part,
+                        correctInPart,
+                        totalInPart,
+                        earnedPart,
+                      };
+                    });
+
+                    return (
+                      <>
+                        <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+                          <div className="lg:col-span-7 space-y-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold">
+                                <span>สรุปผลการทดสอบ • วิชา{sub.name}</span>
+                              </div>
+                              <div className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-extrabold">
+                                <Flame className="w-3.5 h-3.5" />
+                                <span>ได้รับ +{earnedXp} XP</span>
+                              </div>
+                            </div>
+                            <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
+                              คะแนนของคุณ: {scoreStr} / {totalStr} ({pctStr}%)
+                            </h2>
+                            {isEng2568Result && (
+                              <div className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-1.5 inline-block">
+                                สูตรคำนวณ: ทำถูก {correctCount} ข้อ × {ONET_2568_ENG_POINTS_PER_ITEM} คะแนน = {scoreStr} / {ONET_2568_ENG_TOTAL_SCORE}.00 คะแนน (ไม่มีติดลบ)
+                              </div>
+                            )}
+                            <p className="text-sm text-slate-500">
+                              ผู้เข้าสอบ: <strong>{currentStudent.name}</strong> ({currentStudent.classroom}) • วันที่สอบ: {formatDateThai(latestExamResult.date)}
+                            </p>
+                          </div>
+
+                          <div className="lg:col-span-5 grid grid-cols-3 gap-3">
+                            <div className="bg-indigo-600 text-white rounded-2xl p-4 text-center">
+                              <div className="text-xs text-indigo-100 mb-1">คะแนนที่ได้</div>
+                              <div className="text-xl sm:text-2xl font-extrabold">{scoreStr}/{totalStr}</div>
+                            </div>
+                            <div className="bg-slate-900 text-white rounded-2xl p-4 text-center">
+                              <div className="text-xs text-slate-300 mb-1">ร้อยละ</div>
+                              <div className="text-xl sm:text-2xl font-extrabold">{pctStr}%</div>
+                            </div>
+                            <div className="bg-slate-100 text-slate-800 rounded-2xl p-4 text-center">
+                              <div className="text-xs text-slate-500 mb-1">เวลาที่ใช้</div>
+                              <div className="text-xl font-extrabold">{formatTime(latestExamResult.timeSpentSec)}</div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {isEng2568Result && (
+                          <div className="bg-white rounded-3xl border border-rose-200 p-6 shadow-sm space-y-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
+                                <BarChart3 className="w-5 h-5 text-rose-600" />
+                                <span>โครงสร้างคะแนน O-NET ภาษาอังกฤษ ปี 2568 (แยกตามตอน &amp; Test Blueprint)</span>
+                              </h3>
+                              <span className="px-3 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs font-extrabold">
+                                เกณฑ์ข้อละ {ONET_2568_ENG_POINTS_PER_ITEM} คะแนน • ทศนิยม 2 ตำแหน่ง
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                              {/* Test Blueprint Breakdown */}
+                              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-2.5">
+                                <div className="text-xs font-extrabold text-slate-700 uppercase">
+                                  สัดส่วนคะแนนตามรูปแบบข้อสอบ (Test Blueprint)
+                                </div>
+                                <div className="space-y-2 text-xs">
+                                  <div className="bg-white rounded-xl border border-slate-200 p-3 flex items-center justify-between gap-2">
+                                    <div>
+                                      <div className="font-bold text-slate-900">ปรนัย 4 ตัวเลือก 1 คำตอบ</div>
+                                      <div className="text-[11px] text-slate-500">
+                                        {mcStats.total} ข้อ × 3.125 = 96.875 คะแนน (ตอบถูก {mcStats.correct} ข้อ)
+                                      </div>
+                                    </div>
+                                    <div className="text-right shrink-0">
+                                      <div className="font-extrabold text-indigo-700 text-sm">
+                                        {(mcStats.correct * ONET_2568_ENG_POINTS_PER_ITEM).toFixed(2)} คะแนน
+                                      </div>
+                                      <div className="text-[11px] text-slate-500">เต็ม 96.875</div>
+                                    </div>
+                                  </div>
+                                  <div className="bg-white rounded-xl border border-orange-200 p-3 flex items-center justify-between gap-2">
+                                    <div>
+                                      <div className="font-bold text-slate-900">เลือกเติมคำ (Dropdown 6 ข้อย่อย — ข้อ 10 Beef Burger)</div>
+                                      <div className="text-[11px] text-slate-500">
+                                        ต้องเลือก D - A - B - C - F - E ถูกครบทั้ง 6 ข้อย่อย (ผิด 1 ข้อย่อย = 0)
+                                      </div>
+                                    </div>
+                                    <div className="text-right shrink-0">
+                                      <div className={`font-extrabold text-sm ${q10SpecialStats.correct > 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                                        {(q10SpecialStats.correct * ONET_2568_ENG_POINTS_PER_ITEM).toFixed(2)} คะแนน
+                                      </div>
+                                      <div className="text-[11px] text-slate-500">เต็ม 3.125</div>
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* Parts 1-3 Breakdown */}
+                              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-2.5">
+                                <div className="text-xs font-extrabold text-slate-700 uppercase">
+                                  สัดส่วนคะแนนตามรายตอนในฉบับข้อสอบ (Parts)
+                                </div>
+                                <div className="space-y-2 text-xs">
+                                  {partStats.map((part) => (
+                                    <div
+                                      key={part.id}
+                                      className="bg-white rounded-xl border border-slate-200 p-2.5 flex items-center justify-between gap-2"
+                                    >
+                                      <div>
+                                        <div className="font-bold text-slate-900">
+                                          {part.title} ({part.thaiTitle})
+                                        </div>
+                                        <div className="text-[11px] text-slate-500">
+                                          {part.rangeLabel} ({part.count} ข้อ) • ตอบถูก {part.correctInPart}/{part.totalInPart || part.count} ข้อ
+                                        </div>
+                                      </div>
+                                      <div className="text-right shrink-0">
+                                        <div className="font-extrabold text-indigo-700 text-sm">
+                                          {part.earnedPart.toFixed(2)} คะแนน
+                                        </div>
+                                        <div className="text-[11px] text-slate-500">เต็ม {part.maxScore}</div>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
 
                   {/* Per-exam & Overall Advice Cards */}
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -3581,9 +4877,11 @@ export function ONETPrepSystem() {
                             <span className={`px-2.5 py-1 rounded-lg text-xs font-extrabold text-white ${
                               detail.isCorrect ? 'bg-emerald-600' : 'bg-rose-600'
                             }`}>
-                              ข้อที่ {idx + 1} •{' '}
+                              ข้อที่ {q.itemNumber || idx + 1} •{' '}
                               {q.type === 'subjective_essay'
                                 ? `ได้ ${detail.earnedPoints ?? 0}/${detail.maxPoints ?? 30} คะแนน`
+                                : detail.maxPoints && detail.maxPoints !== 1
+                                ? `${detail.isCorrect ? 'ถูกต้อง' : 'ตอบผิด'} (${detail.earnedPoints ?? 0}/${detail.maxPoints} คะแนน)`
                                 : detail.isCorrect
                                 ? 'ถูกต้อง'
                                 : 'ตอบผิด'}
@@ -3603,19 +4901,69 @@ export function ONETPrepSystem() {
                             {q.question}
                           </p>
 
-                          <div className="bg-white rounded-xl p-3.5 border border-slate-200 text-xs sm:text-sm space-y-1.5 mb-3">
-                            {q.type === 'mc' && (
+                          {(() => {
+                            const liveQ = questions.find((item) => item.id === q.id);
+                            const qImg = q.questionImage || liveQ?.questionImage;
+                            const optImgs = q.optionImages || liveQ?.optionImages;
+                            const userOptIdx =
+                              typeof detail.userAnswer === 'number' ? detail.userAnswer : -1;
+                            const correctOptIdx = q.correctAnswer ?? 0;
+
+                            return (
                               <>
-                                <div className="text-slate-600">
-                                  คำตอบของคุณ: <strong className={detail.isCorrect ? 'text-emerald-700' : 'text-rose-600'}>
-                                    {typeof detail.userAnswer === 'number' && q.options ? q.options[detail.userAnswer] : 'ไม่ได้ตอบ'}
-                                  </strong>
-                                </div>
-                                <div className="text-emerald-700 font-bold">
-                                  เฉลยที่ถูกต้อง: {q.options ? q.options[q.correctAnswer ?? 0] : ''}
-                                </div>
-                              </>
-                            )}
+                                {qImg && (
+                                  <div className="mb-3">
+                                    <img
+                                      src={qImg}
+                                      alt={`รูปประกอบคำถามข้อที่ ${idx + 1}`}
+                                      className="max-h-48 rounded-xl border border-slate-200 bg-white p-1.5 object-contain"
+                                    />
+                                  </div>
+                                )}
+
+                                <div className="bg-white rounded-xl p-3.5 border border-slate-200 text-xs sm:text-sm space-y-2 mb-3">
+                                  {q.type === 'mc' && (() => {
+                                    const reviewLabels =
+                                      q.subject === 'eng'
+                                        ? ['A', 'B', 'C', 'D', 'E']
+                                        : ['ก', 'ข', 'ค', 'ง', 'จ'];
+                                    return (
+                                      <>
+                                        <div className="text-slate-600 space-y-1">
+                                          <div>
+                                            คำตอบของคุณ:{' '}
+                                            <strong className={detail.isCorrect ? 'text-emerald-700' : 'text-rose-600'}>
+                                              {userOptIdx >= 0 && q.options
+                                                ? `${reviewLabels[userOptIdx] ? `${reviewLabels[userOptIdx]}. ` : ''}${q.options[userOptIdx] || `ตัวเลือกที่ ${userOptIdx + 1}`}`
+                                                : 'ไม่ได้ตอบ'}
+                                            </strong>
+                                          </div>
+                                          {userOptIdx >= 0 && optImgs?.[userOptIdx] && (
+                                            <img
+                                              src={optImgs[userOptIdx] || ''}
+                                              alt="รูปคำตอบของคุณ"
+                                              className="max-h-24 rounded-lg border border-slate-200 p-1 bg-white object-contain"
+                                            />
+                                          )}
+                                        </div>
+                                        <div className="text-emerald-700 font-bold space-y-1">
+                                          <div>
+                                            เฉลยที่ถูกต้อง:{' '}
+                                            {q.options
+                                              ? `${reviewLabels[correctOptIdx] ? `${reviewLabels[correctOptIdx]}. ` : ''}${q.options[correctOptIdx] || `ตัวเลือกที่ ${correctOptIdx + 1}`}`
+                                              : ''}
+                                          </div>
+                                          {optImgs?.[correctOptIdx] && (
+                                            <img
+                                              src={optImgs[correctOptIdx] || ''}
+                                              alt="รูปเฉลยที่ถูกต้อง"
+                                              className="max-h-24 rounded-lg border border-emerald-200 p-1 bg-white object-contain"
+                                            />
+                                          )}
+                                        </div>
+                                      </>
+                                    );
+                                  })()}
                             {q.type === 'dnd' && (
                               <div className="space-y-1.5">
                                 <div className="font-bold text-slate-700">เปรียบเทียบคำตอบของคุณกับเฉลย (Drag &amp; Drop):</div>
@@ -3639,14 +4987,24 @@ export function ONETPrepSystem() {
                             )}
                             {q.type === 'dropdown' && (
                               <div className="space-y-1.5">
-                                <div className="font-bold text-slate-700">เปรียบเทียบคำตอบของคุณกับเฉลย (Dropdown):</div>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="font-bold text-slate-700">เปรียบเทียบคำตอบของคุณกับเฉลย (Dropdown):</div>
+                                  {q.blanks?.length === 6 && Number(q.maxScore) === 3.125 && (
+                                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-lg bg-orange-50 border border-orange-200 text-orange-800">
+                                      ลำดับเฉลย: {(q.blanks || []).map(b => b.correct).join(' - ')} (ต้องถูกครบทั้ง 6 ข้อย่อยได้ 3.125 คะแนน)
+                                    </span>
+                                  )}
+                                </div>
                                 {(q.blanks || []).map((b, bIdx) => {
                                   const studentMap = typeof detail.userAnswer === 'object' && detail.userAnswer !== null ? detail.userAnswer : {};
                                   const studentChoice = studentMap[b.id] || 'ไม่ได้เลือก';
                                   const blankOk = studentChoice === b.correct;
+                                  const isSixSubItems = q.blanks?.length === 6 && Number(q.maxScore) === 3.125;
                                   return (
                                     <div key={b.id} className="text-slate-700 flex flex-wrap items-center gap-1.5">
-                                      <span>• ช่องที่ {bIdx + 1}:</span>
+                                      <span>
+                                        • {isSixSubItems ? `ข้อย่อย 10.${bIdx + 1} (Picture ${bIdx + 1})` : `ช่องที่ ${bIdx + 1}`}:
+                                      </span>
                                       <span className={`font-bold ${blankOk ? 'text-emerald-700' : 'text-rose-600'}`}>
                                         คุณเลือก: {studentChoice}
                                       </span>
@@ -3663,7 +5021,10 @@ export function ONETPrepSystem() {
                               userAnswer={detail.userAnswer}
                               isCorrect={detail.isCorrect}
                             />
-                          </div>
+                                </div>
+                              </>
+                            );
+                          })()}
 
                           <div className="text-xs sm:text-sm text-slate-700 bg-indigo-50/70 p-3.5 rounded-xl border border-indigo-100">
                             <strong className="text-indigo-800">คำอธิบายเพิ่มเติม:</strong> {q.explanation}
@@ -3708,15 +5069,19 @@ export function ONETPrepSystem() {
           {studentView === 'blueprint' && (
             <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm print:hidden">
               <h2 className="text-xl font-extrabold text-slate-900 mb-2">
-                คู่มือสรุปสาระสำคัญและตัวชี้วัดข้อสอบจริง O-NET ม.3 (ปี 2566–2568)
+                สาระสำคัญและตัวชี้วัดข้อสอบจริง O-NET ม.3 (ข้อสอบ O-NET จริง ปี 68 และ Pre O-NET ปี 69)
               </h2>
               <p className="text-sm text-slate-500 mb-6">
-                ทบทวนมาตรฐานการเรียนรู้ ตัวชี้วัดที่ออกสอบบ่อย และสูตรลัดสำคัญทั้ง 4 วิชาหลักก่อนลงสนามสอบ
+                แสดงสาระสำคัญ โครงสร้างข้อสอบ และตัวชี้วัดของข้อสอบ O-NET จริง ปี 68 กับ Pre O-NET ปี 69 แยกกันชัดเจน แต่รวมอยู่ในกลุ่มสาระวิชาเดียวกัน
               </p>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {SUBJECTS.map(sub => {
-                  const guide = BLUEPRINT_GUIDES[sub.id];
+                {SUBJECTS.map((sub) => {
+                  const subKey = sub.id as 'math' | 'sci' | 'thai' | 'eng';
+                  const guide = BLUEPRINT_GUIDES[subKey];
+                  const spec68 = ONET_2568_BLUEPRINT_SPEC[subKey];
+                  const spec69 = PRE_ONET_2569_SPEC[subKey];
+
                   return (
                     <div key={sub.id} className="border border-slate-200 rounded-2xl p-5 space-y-4">
                       <div className="flex items-center gap-3 border-b border-slate-100 pb-3">
@@ -3726,16 +5091,52 @@ export function ONETPrepSystem() {
                           <span className="text-xs text-slate-500">รหัสวิชา {sub.code}</span>
                         </div>
                       </div>
-                      <div>
-                        <div className="text-xs font-bold uppercase text-indigo-600 mb-2">ตัวชี้วัดสำคัญที่ออกสอบ:</div>
+
+                      {/* แยกส่วน 1: ข้อสอบ O-NET จริง ปี 68 */}
+                      <div className="rounded-2xl border border-rose-200 bg-rose-50/40 p-4 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-rose-800">
+                            ข้อสอบ O-NET จริง ปี 2568 (สทศ.)
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-extrabold">
+                            {spec68.totalQuestions} ข้อ • {spec68.durationMinutes} นาที{spec68.maxScore ? ` • เต็ม ${spec68.maxScore}` : ''}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-semibold text-rose-900 bg-white/80 border border-rose-100 rounded-lg px-2.5 py-1.5">
+                          {spec68.summaryText}
+                        </p>
                         <ul className="space-y-1.5 text-xs text-slate-700">
-                          {guide.standards.map((st, i) => (
-                            <li key={i} className="bg-slate-50 p-2 rounded-lg">
-                              <strong className="text-slate-900">{st.code}:</strong> {st.desc}
+                          {guide.onet2568Standards.map((st, i) => (
+                            <li key={i} className="bg-white p-2 rounded-lg border border-rose-100">
+                              <strong className="text-rose-900">{st.code}:</strong> {st.desc}
                             </li>
                           ))}
                         </ul>
                       </div>
+
+                      {/* แยกส่วน 2: ข้อสอบ Pre O-NET ปี 69 */}
+                      <div className="rounded-2xl border border-amber-200 bg-amber-50/40 p-4 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-amber-900">
+                            ข้อสอบ Pre O-NET ปี 2569
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-amber-600 text-white text-[10px] font-extrabold">
+                            {spec69.totalQuestions} ข้อ • {spec69.durationMinutes} นาที
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-semibold text-amber-950 bg-white/80 border border-amber-100 rounded-lg px-2.5 py-1.5">
+                          {spec69.summaryText}
+                        </p>
+                        <ul className="space-y-1.5 text-xs text-slate-700">
+                          {guide.preOnet2569Standards.map((st, i) => (
+                            <li key={i} className="bg-white p-2 rounded-lg border border-amber-100">
+                              <strong className="text-amber-900">{st.code}:</strong> {st.desc}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+
+                      {/* สูตรและหลักจำสำคัญ */}
                       <div>
                         <div className="text-xs font-bold uppercase text-emerald-600 mb-2">สูตรและหลักจำสำคัญ:</div>
                         <ul className="space-y-1 text-xs text-slate-700 list-disc list-inside bg-emerald-50/50 p-3 rounded-xl">
@@ -3780,6 +5181,7 @@ export function ONETPrepSystem() {
   const handleSaveStudent = (e: React.FormEvent) => {
     e.preventDefault();
     if (!studentForm.name.trim() || !studentForm.studentCode.trim()) return;
+    localStorage.removeItem(STORAGE_KEYS.EXPLICIT_EMPTY);
     if (editingStudent) {
       const nextStudents = students.map(s => s.id === editingStudent.id ? {
         ...s,
@@ -3818,7 +5220,17 @@ export function ONETPrepSystem() {
     const rows = results.map(r => {
       const st = students.find(s => s.id === r.studentId) || { studentCode: '-', name: 'ไม่ระบุ', classroom: '-' };
       const sub = getSubjectObj(r.subject);
-      return `${st.studentCode},"${st.name}",${st.classroom},${sub.name},${r.score},${r.total},${r.percentage}%,${r.date}`;
+      const setObj = getExamSetObj(r.examSetId);
+      const use2Dec = isOnet2568EngScoringRule({
+        subject: r.subject,
+        examSetId: r.examSetId,
+        examYear: setObj.year,
+        examCategory: setObj.category,
+        totalQuestions: r.details?.length,
+        totalScore: r.total,
+      });
+      const dp = use2Dec ? 2 : 0;
+      return `${st.studentCode},"${st.name}",${st.classroom},${sub.name},${formatOnetScoreDisplay(r.score, dp)},${formatOnetScoreDisplay(r.total, dp)},${use2Dec ? r.percentage.toFixed(2) : r.percentage}%,${r.date}`;
     });
     const csvContent = '\uFEFF' + [headers, ...rows].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -3888,11 +5300,18 @@ export function ONETPrepSystem() {
               </button>
             )}
             <button
+              onClick={() => setAdminTab('custom_exam')}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold text-white"
+            >
+              <Database className="w-4 h-4" />
+              <span className="hidden sm:inline">การจัดการฐานข้อมูลข้อสอบ</span>
+            </button>
+            <button
               onClick={() => setAdminTab('ai_studio')}
               className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white"
             >
-              <Sparkles className="w-4 h-4" />
-              <span className="hidden sm:inline">ค้นหา &amp; สร้างข้อสอบ (66–68 / Pre 69)</span>
+              <Target className="w-4 h-4" />
+              <span className="hidden sm:inline">การวิเคราะห์โครงสร้างข้อสอบ</span>
             </button>
             <button
               onClick={exportCSVReport}
@@ -3924,8 +5343,8 @@ export function ONETPrepSystem() {
             {[
               { id: 'overview', label: 'ภาพรวมคะแนน', icon: LayoutDashboard },
               { id: 'leaderboard', label: 'Leaderboard (3/1 vs 3/2)', icon: Trophy },
-              { id: 'ai_studio', label: 'ค้นหา & สร้างข้อสอบจริง (66–68 / Pre 69)', icon: Sparkles },
-              { id: 'blueprint_analysis', label: 'วิเคราะห์ตัวชี้วัด O-NET (66–68)', icon: Target },
+              { id: 'custom_exam', label: 'การจัดการฐานข้อมูลข้อสอบ', icon: Database },
+              { id: 'ai_studio', label: 'การวิเคราะห์โครงสร้างข้อสอบ', icon: Target },
               { id: 'students', label: 'จัดการรายชื่อนักเรียน', icon: Users },
               { id: 'recommendations', label: 'ข้อเสนอแนะสำหรับครู', icon: Lightbulb },
               { id: 'sheets_sync', label: gasUrl ? 'Google Sheets (เชื่อมต่อแล้ว)' : 'เชื่อม Google Sheets / Backup', icon: Cloud },
@@ -4034,147 +5453,7 @@ export function ONETPrepSystem() {
           </div>
         )}
 
-        {/* ---------------- TAB 2: DEEP O-NET STANDARD ANALYSIS ---------------- */}
-        {adminTab === 'blueprint_analysis' && (
-          <div className="space-y-6">
-            {/* Standard Matrix Comparison */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <h2 className="text-lg font-extrabold text-slate-900">
-                    การวิเคราะห์โครงสร้างข้อสอบและผลสัมฤทธิ์ตามตัวชี้วัด O-NET (ปี 66–68)
-                  </h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    เปรียบเทียบสัดส่วนโครงสร้างข้อสอบจริง O-NET สทศ. กับจำนวนข้อสอบในฐานข้อมูลและอัตราการตอบถูกของนักเรียน
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  <select
-                    value={blueprintSubjectFilter}
-                    onChange={(e) => setBlueprintSubjectFilter(e.target.value)}
-                    className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800"
-                  >
-                    {SUBJECTS.map(s => <option key={s.id} value={s.id}>วิชา{s.name}</option>)}
-                  </select>
-                  <select
-                    value={blueprintCategoryFilter}
-                    onChange={(e) => setBlueprintCategoryFilter(e.target.value)}
-                    className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800"
-                  >
-                    <option value="all">ทุกประเภทชุดข้อสอบ</option>
-                    <option value="real_onet">เฉพาะข้อสอบจริง O-NET</option>
-                    <option value="pre_onet">เฉพาะข้อสอบ Pre O-NET</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-xs font-extrabold text-slate-500 uppercase bg-slate-50">
-                      <th className="p-3.5">สาระการเรียนรู้</th>
-                      <th className="p-3.5">มาตรฐานและตัวชี้วัด (O-NET Blueprint)</th>
-                      <th className="p-3.5 text-center">สัดส่วนมาตรฐาน</th>
-                      <th className="p-3.5 text-center">ข้อสอบในคลัง (จริง / Pre)</th>
-                      <th className="p-3.5 text-center">สัดส่วนที่มีจริง</th>
-                      <th className="p-3.5 text-center">อัตราตอบถูกของนักเรียน</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-sm">
-                    {blueprintCoverageAnalysis.map(row => (
-                      <tr key={row.id} className="hover:bg-slate-50">
-                        <td className="p-3.5 text-xs font-semibold text-slate-600">{row.strand}</td>
-                        <td className="p-3.5 text-xs font-bold text-indigo-800">{row.standard}</td>
-                        <td className="p-3.5 text-center font-bold text-slate-700">{row.targetWeightPercent}%</td>
-                        <td className="p-3.5 text-center">
-                          <span className="font-extrabold text-slate-900">{row.totalQuestionsInDb} ข้อ</span>
-                          <span className="block text-[11px] text-slate-500">
-                            (จริง {row.realOnetCount} / Pre {row.preOnetCount})
-                          </span>
-                        </td>
-                        <td className="p-3.5 text-center">
-                          <span className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
-                            row.totalQuestionsInDb === 0
-                              ? 'bg-rose-100 text-rose-700'
-                              : 'bg-indigo-50 text-indigo-700'
-                          }`}>
-                            {row.actualWeightPercent}%
-                          </span>
-                        </td>
-                        <td className="p-3.5 text-center">
-                          {row.accuracyPercent !== null ? (
-                            <span className={`px-2.5 py-1 rounded-lg text-xs font-extrabold ${
-                              row.accuracyPercent >= 60 ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
-                            }`}>
-                              {row.accuracyPercent}% ({row.attempts} ครั้ง)
-                            </span>
-                          ) : (
-                            <span className="text-xs text-slate-400">ยังไม่มีข้อมูลสอบ</span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* Item Analysis Difficulty Index Table */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
-              <div>
-                <h3 className="text-base font-extrabold text-slate-900">
-                  ตารางวิเคราะห์ค่าความยากง่ายรายข้อ (Item Difficulty Index: p)
-                </h3>
-                <p className="text-xs text-slate-500">
-                  ค่า p ที่เหมาะสมตามมาตรฐานการวัดผลคือ 0.20 - 0.80 (ต่ำกว่า 0.20 = ยากเกินไป, สูงกว่า 0.80 = ง่ายเกินไป)
-                </p>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-xs font-extrabold text-slate-500 uppercase bg-slate-50">
-                      <th className="p-3">รหัส / วิชา</th>
-                      <th className="p-3">ชุดข้อสอบ</th>
-                      <th className="p-3">ตัวชี้วัด Blueprint</th>
-                      <th className="p-3">คำถาม</th>
-                      <th className="p-3 text-center">ค่าความยาก (p)</th>
-                      <th className="p-3">คุณภาพข้อสอบ</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-sm">
-                    {itemAnalysisData
-                      .filter(i => i.subject === blueprintSubjectFilter)
-                      .map(item => {
-                        const sub = getSubjectObj(item.subject);
-                        const setObj = getExamSetObj(item.examSetId);
-                        return (
-                          <tr key={item.id} className="hover:bg-slate-50">
-                            <td className="p-3 whitespace-nowrap">
-                              <span className="font-bold text-slate-900 block">{item.id}</span>
-                              <span className={`text-xs font-semibold ${sub.textClass}`}>{sub.name}</span>
-                            </td>
-                            <td className="p-3 text-xs font-semibold text-slate-600">{setObj.title}</td>
-                            <td className="p-3 text-xs font-bold text-indigo-700">{item.standard}</td>
-                            <td className="p-3 text-xs text-slate-700 max-w-xs"><div className="line-clamp-2">{item.question}</div></td>
-                            <td className="p-3 text-center font-mono font-extrabold text-slate-900">
-                              {item.pValue !== null ? item.pValue.toFixed(2) : '-'}
-                            </td>
-                            <td className="p-3 whitespace-nowrap">
-                              <span className={`px-2.5 py-1 rounded-lg text-xs font-bold border ${item.statusColor}`}>
-                                {item.statusLabel}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        )}
+        {/* วิเคราะห์ตัวชี้วัด O-NET (66–68) ควบรวมเข้าไปอยู่ในเมนู "คลังข้อสอบ" แล้ว */}
 
         {/* ---------------- TAB 4: STUDENT ROSTER MANAGEMENT & INDIVIDUAL SCORES ---------------- */}
         {adminTab === 'students' && (
@@ -4365,12 +5644,34 @@ export function ONETPrepSystem() {
           </div>
         )}
 
-        {/* ---------------- TAB 6: REAL O-NET EXAM SEARCH & GENERATOR (2566–2568) ---------------- */}
-        {adminTab === 'ai_studio' && (
-          <ExamSearchAndGeneratorTab
+        {/* ---------------- TAB 6: การจัดการฐานข้อมูลข้อสอบ (เชื่อมเมนูเลือกข้อสอบนักเรียน + JSON + Blueprint) ---------------- */}
+        {adminTab === 'custom_exam' && (
+          <CustomExamBuilderTab
             examSets={examSets}
+            allQuestions={questions}
+            onSaveCustomExam={handleSaveCustomExam}
+            onDeleteCustomSet={handleDeleteCustomSet}
+            onUpdateExamSetStudentLink={handleUpdateExamSetStudentLink}
+            onNotify={(msg) => showToast(msg)}
+            blueprintGeneratorNode={
+              <BlueprintGeneratorPanel
+                examSets={examSets}
+                blueprintStandards={BLUEPRINT_STANDARDS_MATRIX}
+                onImportQuestions={handleImportStudioQuestions}
+              />
+            }
+          />
+        )}
+
+        {/* ---------------- TAB 7: การวิเคราะห์โครงสร้างข้อสอบ (ข้อมูลการสอบจริงของนักเรียน + Radar + Item Difficulty p) ---------------- */}
+        {adminTab === 'ai_studio' && (
+          <ExamStructureAnalysisTab
+            results={results}
+            students={students}
+            questions={questions}
+            examSets={examSets}
+            subjects={SUBJECTS}
             blueprintStandards={BLUEPRINT_STANDARDS_MATRIX}
-            onImportQuestions={handleImportStudioQuestions}
           />
         )}
 
@@ -4406,11 +5707,18 @@ export function ONETPrepSystem() {
             }}
             onRestoreBackup={async (backup) => {
               localStorage.setItem(STORAGE_KEYS.INITIALIZED, '1');
-              const normalizedSets = ensureCoreExamSets(backup.examSets as ExamSetItem[]);
-              const normalizedQuestions =
-                normalizedSets.length === 0 && (backup.questions as QuestionItem[]).length === 0
-                  ? []
-                  : ensureCoreQuestions(backup.questions as QuestionItem[]);
+              const isAllBackupEmpty =
+                backup.examSets.length === 0 &&
+                backup.students.length === 0 &&
+                backup.questions.length === 0 &&
+                backup.results.length === 0;
+              if (isAllBackupEmpty) {
+                localStorage.setItem(STORAGE_KEYS.EXPLICIT_EMPTY, '1');
+              } else {
+                localStorage.removeItem(STORAGE_KEYS.EXPLICIT_EMPTY);
+              }
+              const normalizedSets = ensureCoreExamSets(backup.examSets as ExamSetItem[], !isAllBackupEmpty);
+              const normalizedQuestions = ensureCoreQuestions(backup.questions as QuestionItem[], !isAllBackupEmpty);
               setExamSets(normalizedSets);
               setStudents(backup.students as StudentItem[]);
               setQuestions(normalizedQuestions);

@@ -1,0 +1,952 @@
+{
+  "exam": {
+    "title": "แบบทดสอบวิชาภาษาอังกฤษ",
+    "exam_code": "93",
+    "subject": "ภาษาอังกฤษ",
+    "academic_year_be": 2568,
+    "duration": "15:00-16:30 น.",
+    "total_questions": 32,
+    "total_pages": 17,
+    "source_file": "วิชาภาษาอังกฤษ-68.pdf",
+    "source": "ข้อสอบ สทศ. (NIETS)",
+    "sections": [
+      {
+        "id": "part1",
+        "title": "Listening and Speaking",
+        "question_range": [
+          1,
+          9
+        ]
+      },
+      {
+        "id": "part2",
+        "title": "Reading",
+        "question_range": [
+          10,
+          23
+        ]
+      },
+      {
+        "id": "part3",
+        "title": "Writing",
+        "question_range": [
+          24,
+          32
+        ]
+      }
+    ]
+  },
+  "questions": [
+    {
+      "number": 1,
+      "section": "part1",
+      "type": "multiple_choice",
+      "context": "Conversation 1: Class friends are talking about exclamatory words in English.",
+      "stimulus": "Conrad: Oops! (1) _____. I forgot to bring you your notebook. Forgive me.\nJulian: (2) _____. Just go back to the dorm and give it back to me in the English class.\nNina: You sound like a native speaker, using ‘Oops!’ followed by saying _____(3)_____ for the mistake you made.",
+      "question": "Choose the BEST answer for blank (1).",
+      "options": [
+        {
+          "key": "A",
+          "text": "I did it again"
+        },
+        {
+          "key": "B",
+          "text": "I smiled too much"
+        },
+        {
+          "key": "C",
+          "text": "I learned it before"
+        },
+        {
+          "key": "D",
+          "text": "I got away easily"
+        }
+      ],
+      "answer": "A"
+    },
+    {
+      "number": 2,
+      "section": "part1",
+      "type": "multiple_choice",
+      "context": "Conversation 1",
+      "question": "Choose the BEST answer for blank (2).",
+      "options": [
+        {
+          "key": "A",
+          "text": "It ends"
+        },
+        {
+          "key": "B",
+          "text": "It stops"
+        },
+        {
+          "key": "C",
+          "text": "It matters"
+        },
+        {
+          "key": "D",
+          "text": "It happens"
+        }
+      ],
+      "answer": "D"
+    },
+    {
+      "number": 3,
+      "section": "part1",
+      "type": "multiple_choice",
+      "context": "Conversation 1",
+      "question": "Choose the BEST answer for blank (3).",
+      "options": [
+        {
+          "key": "A",
+          "text": "you’re sorry"
+        },
+        {
+          "key": "B",
+          "text": "you’re ready"
+        },
+        {
+          "key": "C",
+          "text": "you’re sincere"
+        },
+        {
+          "key": "D",
+          "text": "you’re pleasant"
+        }
+      ],
+      "answer": "A"
+    },
+    {
+      "number": 4,
+      "section": "part1",
+      "type": "multiple_choice",
+      "context": "Conversation 2: Bonnie and Ava are discussing ‘The Glory’, a renowned Korean series.",
+      "stimulus": "Bonnie: Why don’t you want to watch The Glory?\nAva: I don’t like Korean series.\nBonnie: (4) _____. It gets millions of views on Netflix. Actually, I read a review about it. It said it’s brutal and violent. Anyway, it’s _____(5)_____.\nAva: I’m just not interested.\nBonnie: Okay. We can find _____(6)_____ to do.",
+      "question": "Choose the BEST answer for blank (4).",
+      "options": [
+        {
+          "key": "A",
+          "text": "Go and get it"
+        },
+        {
+          "key": "B",
+          "text": "It’s a must-see"
+        },
+        {
+          "key": "C",
+          "text": "You should leave it now"
+        },
+        {
+          "key": "D",
+          "text": "Enjoy it for once"
+        }
+      ],
+      "answer": "B"
+    },
+    {
+      "number": 5,
+      "section": "part1",
+      "type": "multiple_choice",
+      "context": "Conversation 2",
+      "question": "Choose the BEST answer for blank (5).",
+      "options": [
+        {
+          "key": "A",
+          "text": "not that bad"
+        },
+        {
+          "key": "B",
+          "text": "all of things"
+        },
+        {
+          "key": "C",
+          "text": "a failure"
+        },
+        {
+          "key": "D",
+          "text": "unpopular"
+        }
+      ],
+      "answer": "A"
+    },
+    {
+      "number": 6,
+      "section": "part1",
+      "type": "multiple_choice",
+      "context": "Conversation 2",
+      "question": "Choose the BEST answer for blank (6).",
+      "options": [
+        {
+          "key": "A",
+          "text": "the other"
+        },
+        {
+          "key": "B",
+          "text": "something else"
+        },
+        {
+          "key": "C",
+          "text": "a Korean series"
+        },
+        {
+          "key": "D",
+          "text": "a popular show"
+        }
+      ],
+      "answer": "B"
+    },
+    {
+      "number": 7,
+      "section": "part1",
+      "type": "multiple_choice",
+      "context": "Conversation 3: Two friends are talking about sarcasm in speaking.",
+      "stimulus": "Elijah: The teacher said to you, “You have been working very hard!”\nJames: (7) _____? I was playing on my phone all through class.\nElijah: Don’t you know that he was being sarcastic?\nJames: What do you mean by that?\nElijah: He clearly meant _____(8)_____. You handed in almost an empty page of the unit summary. Didn’t you see his facial expression or hear his tone of voice?\nJames: I didn’t know that he was irritated. I thought he was being _____(9)_____.",
+      "question": "Choose the BEST answer for blank (7).",
+      "options": [
+        {
+          "key": "A",
+          "text": "Isn’t it what I wrote"
+        },
+        {
+          "key": "B",
+          "text": "Why did he say that"
+        },
+        {
+          "key": "C",
+          "text": "Could you repeat that"
+        },
+        {
+          "key": "D",
+          "text": "Have you worked hard before"
+        }
+      ],
+      "answer": "B"
+    },
+    {
+      "number": 8,
+      "section": "part1",
+      "type": "multiple_choice",
+      "context": "Conversation 3",
+      "question": "Choose the BEST answer for blank (8).",
+      "options": [
+        {
+          "key": "A",
+          "text": "the truth"
+        },
+        {
+          "key": "B",
+          "text": "the same"
+        },
+        {
+          "key": "C",
+          "text": "the opposite"
+        },
+        {
+          "key": "D",
+          "text": "the difference"
+        }
+      ],
+      "answer": "C"
+    },
+    {
+      "number": 9,
+      "section": "part1",
+      "type": "multiple_choice",
+      "context": "Conversation 3",
+      "question": "Choose the BEST answer for blank (9).",
+      "options": [
+        {
+          "key": "A",
+          "text": "lazy"
+        },
+        {
+          "key": "B",
+          "text": "angry"
+        },
+        {
+          "key": "C",
+          "text": "caring"
+        },
+        {
+          "key": "D",
+          "text": "worried"
+        }
+      ],
+      "answer": "C"
+    },
+    {
+      "number": 10,
+      "section": "part2",
+      "type": "ordering",
+      "context": "Reading 1: Instructions",
+      "stimulus_title": "How to Make a Beef Burger",
+      "directions": "Look at the pictures (1)–(6) and read the instruction sentences A–F. Rearrange the sentences according to the correct order of the pictures.",
+      "instructions": [
+        {
+          "key": "A",
+          "text": "Prepare the burgers, by mixing the beef mince with salt, pepper, onion and eggs."
+        },
+        {
+          "key": "B",
+          "text": "Use hands or a burger mold to shape the meat mixture into flat burger patties."
+        },
+        {
+          "key": "C",
+          "text": "Fry the burgers for 5-6 minutes on each side."
+        },
+        {
+          "key": "D",
+          "text": "Make the burger sauce, by whisking together mayonnaise, ketchup, mustard and vinegar in a bowl."
+        },
+        {
+          "key": "E",
+          "text": "Fill the buns with the burger, lettuce, cheese and tomato slides."
+        },
+        {
+          "key": "F",
+          "text": "Toast the hamburger buns and spread burger sauce on the bottom."
+        }
+      ],
+      "question": "What is the correct order of making a beef burger?",
+      "answer": [
+        "D",
+        "A",
+        "B",
+        "C",
+        "F",
+        "E"
+      ],
+      "answer_format": "sequence_of_instruction_letters",
+      "note": "The source shows six pictures; their visual sequence is represented by the answer sequence."
+    },
+    {
+      "number": 11,
+      "section": "part2",
+      "type": "multiple_choice",
+      "context": "Reading 2: A Description",
+      "stimulus": "This beautiful tower is made of special kind of iron which can be bent into an attractive shape. The tower’s base is supported by four massive, slightly curved legs that narrow towards the top, creating a distinctive cone-like shape. The legs are connected by a network of metal framework and arches.",
+      "question": "Which of the following pictures is described above?",
+      "options": [
+        {
+          "key": "A",
+          "text": "Picture 1"
+        },
+        {
+          "key": "B",
+          "text": "Picture 2"
+        },
+        {
+          "key": "C",
+          "text": "Picture 3"
+        },
+        {
+          "key": "D",
+          "text": "Picture 4"
+        }
+      ],
+      "answer": "B",
+      "note": "Picture 2 is the Eiffel Tower."
+    },
+    {
+      "number": 12,
+      "section": "part2",
+      "type": "multiple_choice",
+      "context": "Reading 3: A Story",
+      "stimulus": "Once, there was a young boy. This boy had problems controlling his anger. When he got angry, he would say the first thing that came to mind, even if it hurt people.\n\nOne day, his father gifted him a hammer and a bundle of nails, then said, “Whenever you get mad, hammer a nail into the backyard fence.”\n\nThe boy used up half of his nails in the first few days. Over the following weeks, he used up fewer nails until his temper was under control. The father then asked the young boy to remove a nail for each day he didn’t lose his temper.\n\nOn the day when the boy had removed his last nail, his father told him, “You have done good, boy. But can you see the holes in the wall? The fence is never going to be the same. Likewise, when you say mean things in anger, you’ll leave a scar.”",
+      "question": "What did we learn about the boy in the first paragraph?",
+      "options": [
+        {
+          "key": "A",
+          "text": "He could not control his speaking when angry."
+        },
+        {
+          "key": "B",
+          "text": "His anger usually led to devastating violence."
+        },
+        {
+          "key": "C",
+          "text": "He wasn’t able to speak when he was angry."
+        },
+        {
+          "key": "D",
+          "text": "He normally impressed others with words when angry."
+        }
+      ],
+      "answer": "A"
+    },
+    {
+      "number": 13,
+      "section": "part2",
+      "type": "multiple_choice",
+      "context": "Reading 3: A Story",
+      "question": "Which of the following is TRUE about the boy?",
+      "options": [
+        {
+          "key": "A",
+          "text": "Removing the nails from the fence, he lost his temper."
+        },
+        {
+          "key": "B",
+          "text": "Receiving gifts from his father, he never lost his temper."
+        },
+        {
+          "key": "C",
+          "text": "He got angry so often that he used up all the nails he had."
+        },
+        {
+          "key": "D",
+          "text": "He got angry less often because of the use of hammer and nails."
+        }
+      ],
+      "answer": "D"
+    },
+    {
+      "number": 14,
+      "section": "part2",
+      "type": "multiple_choice",
+      "context": "Reading 3: A Story",
+      "question": "What is the father’s purpose for telling the boy to take out the nails?",
+      "options": [
+        {
+          "key": "A",
+          "text": "To suggest he reuse the nails for economic reasons."
+        },
+        {
+          "key": "B",
+          "text": "To warn him that bad words, once said, are never forgotten."
+        },
+        {
+          "key": "C",
+          "text": "To help him find ways to repair the holes in the wood fence."
+        },
+        {
+          "key": "D",
+          "text": "To teach him to repair relationships with friends by apologizing."
+        }
+      ],
+      "answer": "B"
+    },
+    {
+      "number": 15,
+      "section": "part2",
+      "type": "multiple_choice",
+      "context": "Reading 3: A Story",
+      "question": "What is the best title for the story?",
+      "options": [
+        {
+          "key": "A",
+          "text": "Useful Tools"
+        },
+        {
+          "key": "B",
+          "text": "Father Knows Best"
+        },
+        {
+          "key": "C",
+          "text": "Anger Turns into Tears"
+        },
+        {
+          "key": "D",
+          "text": "Words Heal All Wounds"
+        }
+      ],
+      "answer": "B"
+    },
+    {
+      "number": 16,
+      "section": "part2",
+      "type": "multiple_choice",
+      "context": "Reading 4: A News Report and a Fact Sheet",
+      "stimulus_title": "News Report",
+      "stimulus": "SANTA BARBARA, Calif. (AP) — Sea lions are stranding themselves on a long stretch of the California coast and showing signs that they may have been poisoned by a bloom of harmful algae, experts said Thursday.\n\nThe Channel Islands Marine & Wildlife Institute said that since July 26, there have been reports of sick sea lions along 155 miles (249 kilometers) of shoreline in Santa Barbara and Ventura counties, northwest of Los Angeles. The nonprofit said it had rescued 23 animals so far.\n\nThe marine mammals are suffering from domoic acid, a neurotoxin that affects the brain and heart, the institute said in a statement. The poisoning event is largely affecting adult female California sea lions, it said.\n\nAn outbreak last year was particularly severe, with hundreds sea lions and dozens of dolphins dying in the first weeks of June.\n\nThe poison is produced by microscopic algae that are consumed by shellfish and small fish that are then eaten by sea lions, dolphins and birds. Symptoms in affected sea lions may include confusion, foaming at the mouth and seizures. People can also get sickened.",
+      "question": "What is the News Report mainly about?",
+      "options": [
+        {
+          "key": "A",
+          "text": "The causes of a harmful algal bloom on the California coast"
+        },
+        {
+          "key": "B",
+          "text": "The spread of a toxic algal bloom along the California coast"
+        },
+        {
+          "key": "C",
+          "text": "The effect of a harmful algal bloom on California sea lions"
+        },
+        {
+          "key": "D",
+          "text": "The symptoms of domoic acid poisoning in California sea lions"
+        }
+      ],
+      "answer": "D"
+    },
+    {
+      "number": 17,
+      "section": "part2",
+      "type": "multiple_choice",
+      "context": "Reading 4: A News Report and a Fact Sheet",
+      "stimulus_title": "Algae Fact Sheet",
+      "stimulus": "What are algae?\nAlgae are microscopic organisms that live in aquatic environments and use photosynthesis to produce energy from sunlight, just like plants. Algae can be found in all types of natural waters, including salt water, fresh water, and brackish water (a mix of salt and fresh water).\n\nWhat is a harmful algal bloom?\nA harmful algal bloom (HAB) occurs when toxin-producing algae grow excessively in a body of water. The excessive algal growth, or algal bloom, becomes visible to the naked eye and can be green, blue-green, red, or brown, depending on the type of algae.\n\nWhat are impacts from HABs?\nHABs can damage the environment by depleting oxygen in the water, which can kill fish and other living creatures. HABs can cause serious health effects and even death. The algae Pseudo-nitzschia produces a toxin called domoic acid that can cause vomiting, diarrhea, confusion, permanent short term memory loss, and sudden heart failure or death, when consumed at high levels.",
+      "question": "How does the Fact Sheet help readers understand the news more clearly?",
+      "options": [
+        {
+          "key": "A",
+          "text": "By explaining how algal blooms are formed"
+        },
+        {
+          "key": "B",
+          "text": "By giving reasons why algal blooms spread very quickly"
+        },
+        {
+          "key": "C",
+          "text": "By describing the different colors of algal blooms in the sea"
+        },
+        {
+          "key": "D",
+          "text": "By providing information about the dangers of toxic algal blooms"
+        }
+      ],
+      "answer": "D"
+    },
+    {
+      "number": 18,
+      "section": "part2",
+      "type": "multiple_choice",
+      "context": "Reading 4: A News Report and a Fact Sheet",
+      "question": "Which of the following is TRUE about California sea lions?",
+      "options": [
+        {
+          "key": "A",
+          "text": "Only adult female sea lions have been affected by harmful algae."
+        },
+        {
+          "key": "B",
+          "text": "They eat small fish and shellfish that consume bad algae."
+        },
+        {
+          "key": "C",
+          "text": "All of them have been reported dying on the California coast since July 26."
+        },
+        {
+          "key": "D",
+          "text": "The affected sea lions do not have any symptoms if they do not eat toxic algae directly."
+        }
+      ],
+      "answer": "B"
+    },
+    {
+      "number": 19,
+      "section": "part2",
+      "type": "multiple_choice",
+      "context": "Reading 4: A News Report and a Fact Sheet",
+      "question": "What can be inferred from the last paragraph of the News Report?",
+      "options": [
+        {
+          "key": "A",
+          "text": "Sea lions are primary consumers in the marine food chain."
+        },
+        {
+          "key": "B",
+          "text": "Marine mammals die when they directly touch domoic acid."
+        },
+        {
+          "key": "C",
+          "text": "Eating fish and shellfish during algal blooms can become a risk to people."
+        },
+        {
+          "key": "D",
+          "text": "The symptoms of domoic acid poisoning in sea lions include vomiting and diarrhea."
+        }
+      ],
+      "answer": "C"
+    },
+    {
+      "number": 20,
+      "section": "part2",
+      "type": "multiple_choice",
+      "context": "Reading 5: A Feature Story",
+      "stimulus": "Red Nose Day (RND) is a well-known event in the UK. It is called Red Nose Day because on this day many people buy a plastic red nose to wear. The money made from selling these red noses goes to charity.\n\nBack in 1985, Comic Relief started as a charity with the desire to respond to the severe famine in Ethiopia at the time. The desire was to get comedians together to help people laugh while raising support to help people around the world.\n\nThe following year, the notion of Red Nose day was established and was then held every other year, broadcast on British Television (BBC). Although the charity focuses have changed throughout the years, the organization continues to raise funds for those in need.\n\nBy 2015, Red Nose day had made its way to the United States and it had a great amount of success there. Since 2021, the Red Nose Day in the UK and in the US has been held annually.",
+      "question": "What is this passage mainly about?",
+      "options": [
+        {
+          "key": "A",
+          "text": "Red Nose Day events"
+        },
+        {
+          "key": "B",
+          "text": "A well-known event in the UK"
+        },
+        {
+          "key": "C",
+          "text": "A charity called Comic Relief"
+        },
+        {
+          "key": "D",
+          "text": "The evolution of Red Nose Day"
+        }
+      ],
+      "answer": "D"
+    },
+    {
+      "number": 21,
+      "section": "part2",
+      "type": "multiple_choice",
+      "context": "Reading 5: A Feature Story",
+      "question": "What is the purpose of selling plastic red noses?",
+      "options": [
+        {
+          "key": "A",
+          "text": "To celebrate Red Nose day"
+        },
+        {
+          "key": "B",
+          "text": "To raise funds for the needy"
+        },
+        {
+          "key": "C",
+          "text": "To respond to famine in Ethiopia"
+        },
+        {
+          "key": "D",
+          "text": "To get comedians to entertain people"
+        }
+      ],
+      "answer": "B"
+    },
+    {
+      "number": 22,
+      "section": "part2",
+      "type": "multiple_choice",
+      "context": "Reading 5: A Feature Story",
+      "question": "According to the passage, what is TRUE about Red Nose Day?",
+      "options": [
+        {
+          "key": "A",
+          "text": "Its name was created in 2015."
+        },
+        {
+          "key": "B",
+          "text": "It was established before Comic Relief."
+        },
+        {
+          "key": "C",
+          "text": "It’s the day when comedians tell jokes."
+        },
+        {
+          "key": "D",
+          "text": "It was adopted by the US and had great success there."
+        }
+      ],
+      "answer": "D"
+    },
+    {
+      "number": 23,
+      "section": "part2",
+      "type": "multiple_choice",
+      "context": "Reading 5: A Feature Story",
+      "question": "Which question can be answered from the passage?",
+      "options": [
+        {
+          "key": "A",
+          "text": "How did Red Nose Day come to the US?"
+        },
+        {
+          "key": "B",
+          "text": "How long did the famine in Ethiopia last?"
+        },
+        {
+          "key": "C",
+          "text": "How often is Red Nose day held in the UK and the US?"
+        },
+        {
+          "key": "D",
+          "text": "What events can people participate in on Red Nose Day?"
+        }
+      ],
+      "answer": "C"
+    },
+    {
+      "number": 24,
+      "section": "part3",
+      "type": "multiple_choice",
+      "context": "Writing 1: Smartphone ownership by age group: 2011 and 2016",
+      "stimulus": "The chart illustrates the percentage of the population who owned a smartphone from 2011 to 2016.\n\nOverall, smartphone ownership ___(24)___ during the six-year period. In general, the younger people were, ___(25)___ to own a smartphone. ___(26)___, the most significant increases in smartphone ownership in 2016 ___(27)___ people aged 45 to 54, from 46% to 84%; from those in the 55 to 64 categories, from 9% to 59%; and from those aged 65 to 74, from 5% to 50%.",
+      "question": "Choose the best word/words to complete blank (24).",
+      "options": [
+        {
+          "key": "A",
+          "text": "increase"
+        },
+        {
+          "key": "B",
+          "text": "will increase"
+        },
+        {
+          "key": "C",
+          "text": "increased"
+        },
+        {
+          "key": "D",
+          "text": "increasing"
+        }
+      ],
+      "answer": "C"
+    },
+    {
+      "number": 25,
+      "section": "part3",
+      "type": "multiple_choice",
+      "context": "Writing 1: Smartphone ownership by age group: 2011 and 2016",
+      "question": "Choose the best word/words to complete blank (25).",
+      "options": [
+        {
+          "key": "A",
+          "text": "the more they likely were"
+        },
+        {
+          "key": "B",
+          "text": "the more likely they were"
+        },
+        {
+          "key": "C",
+          "text": "they were the more likely"
+        },
+        {
+          "key": "D",
+          "text": "likely the more they were"
+        }
+      ],
+      "answer": "B"
+    },
+    {
+      "number": 26,
+      "section": "part3",
+      "type": "multiple_choice",
+      "context": "Writing 1: Smartphone ownership by age group: 2011 and 2016",
+      "question": "Choose the best word/words to complete blank (26).",
+      "options": [
+        {
+          "key": "A",
+          "text": "Since"
+        },
+        {
+          "key": "B",
+          "text": "Unless"
+        },
+        {
+          "key": "C",
+          "text": "However"
+        },
+        {
+          "key": "D",
+          "text": "Although"
+        }
+      ],
+      "answer": "C"
+    },
+    {
+      "number": 27,
+      "section": "part3",
+      "type": "multiple_choice",
+      "context": "Writing 1: Smartphone ownership by age group: 2011 and 2016",
+      "question": "Choose the best word/words to complete blank (27).",
+      "options": [
+        {
+          "key": "A",
+          "text": "come to"
+        },
+        {
+          "key": "B",
+          "text": "come over"
+        },
+        {
+          "key": "C",
+          "text": "came by"
+        },
+        {
+          "key": "D",
+          "text": "came from"
+        }
+      ],
+      "answer": "D"
+    },
+    {
+      "number": 28,
+      "section": "part3",
+      "type": "multiple_choice",
+      "context": "Writing 2: A Movie Review",
+      "stimulus": "“Mission Impossible: Dead Reckoning” is an incredible movie that left me thoroughly impressed. In the movie, Tom Cruise, ___(28)___ plays Ethan Hunt, is on another mission—this time against AI. He is ___(29)___ as always. I couldn’t believe that he is 61 years old ___(30)___ he runs and jumps like a much younger man. This movie features ___(31)___ set to stunning frantic music. Action movie fans will find this to be an amazing experience. This is the best movie ___(32)___ in 2023.",
+      "question": "Choose the best word/words to complete blank (28).",
+      "options": [
+        {
+          "key": "A",
+          "text": "who"
+        },
+        {
+          "key": "B",
+          "text": "when"
+        },
+        {
+          "key": "C",
+          "text": "whose"
+        },
+        {
+          "key": "D",
+          "text": "which"
+        }
+      ],
+      "answer": "A"
+    },
+    {
+      "number": 29,
+      "section": "part3",
+      "type": "multiple_choice",
+      "context": "Writing 2: A Movie Review",
+      "question": "Choose the best word/words to complete blank (29).",
+      "options": [
+        {
+          "key": "A",
+          "text": "fearful"
+        },
+        {
+          "key": "B",
+          "text": "fantastic"
+        },
+        {
+          "key": "C",
+          "text": "faithless"
+        },
+        {
+          "key": "D",
+          "text": "fortunate"
+        }
+      ],
+      "answer": "B"
+    },
+    {
+      "number": 30,
+      "section": "part3",
+      "type": "multiple_choice",
+      "context": "Writing 2: A Movie Review",
+      "question": "Choose the best word/words to complete blank (30).",
+      "options": [
+        {
+          "key": "A",
+          "text": "so"
+        },
+        {
+          "key": "B",
+          "text": "before"
+        },
+        {
+          "key": "C",
+          "text": "because"
+        },
+        {
+          "key": "D",
+          "text": "although"
+        }
+      ],
+      "answer": "C"
+    },
+    {
+      "number": 31,
+      "section": "part3",
+      "type": "multiple_choice",
+      "context": "Writing 2: A Movie Review",
+      "question": "Choose the best word/words to complete blank (31).",
+      "options": [
+        {
+          "key": "A",
+          "text": "action scenes tense"
+        },
+        {
+          "key": "B",
+          "text": "action tense scenes"
+        },
+        {
+          "key": "C",
+          "text": "scenes tense action"
+        },
+        {
+          "key": "D",
+          "text": "tense action scenes"
+        }
+      ],
+      "answer": "D"
+    },
+    {
+      "number": 32,
+      "section": "part3",
+      "type": "multiple_choice",
+      "context": "Writing 2: A Movie Review",
+      "question": "Choose the best word/words to complete blank (32).",
+      "options": [
+        {
+          "key": "A",
+          "text": "release"
+        },
+        {
+          "key": "B",
+          "text": "released"
+        },
+        {
+          "key": "C",
+          "text": "releasing"
+        },
+        {
+          "key": "D",
+          "text": "to release"
+        }
+      ],
+      "answer": "B"
+    }
+  ],
+  "answer_key": {
+    "1": "A",
+    "2": "D",
+    "3": "A",
+    "4": "B",
+    "5": "A",
+    "6": "B",
+    "7": "B",
+    "8": "C",
+    "9": "C",
+    "10": [
+      "D",
+      "A",
+      "B",
+      "C",
+      "F",
+      "E"
+    ],
+    "11": "B",
+    "12": "A",
+    "13": "D",
+    "14": "B",
+    "15": "B",
+    "16": "D",
+    "17": "D",
+    "18": "B",
+    "19": "C",
+    "20": "D",
+    "21": "B",
+    "22": "D",
+    "23": "C",
+    "24": "C",
+    "25": "B",
+    "26": "C",
+    "27": "D",
+    "28": "A",
+    "29": "B",
+    "30": "C",
+    "31": "D",
+    "32": "B"
+  },
+  "notes": [
+    "เนื้อหาข้อสอบถอดจากไฟล์ PDF ที่ผู้ใช้อัปโหลด",
+    "ข้อ 10 เป็นข้อเรียงลำดับภาพและคำสั่ง จึงเก็บเฉลยเป็นลำดับตัวอักษร A-F แทนตัวเลือก 4 ตัวเลือก",
+    "ข้อสอบข้อ 1-9 เป็นบทสนทนาที่มีช่องว่างตามต้นฉบับ โดยไฟล์ไม่มีบทถอดเสียง Listening เพิ่มเติม",
+    "เฉลยถอดจากวงกลมที่ระบายในกระดาษคำตอบหน้าสุดท้าย ควรตรวจทานกับต้นฉบับก่อนนำไปใช้เป็นคะแนนอย่างเป็นทางการ"
+  ]
+}
