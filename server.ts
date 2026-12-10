@@ -8,11 +8,13 @@ import {
   freeExtractPdfQuestions,
   freeGenerateOnetQuestions,
   freeSearchOnetExams,
+  type FreeStudioQuestion,
 } from './server/freeOnetEngine.ts';
 import {
   getNietsSourcesByYear,
   getOnetOfficialSpecForYear,
   ONET_66_68_OFFICIAL_CONTENT,
+  PRACTICE_EXAM_QUESTION_COUNT,
   type OnetQuestionType,
 } from './src/utils/onet2568Spec.ts';
 
@@ -213,7 +215,7 @@ async function startServer() {
     }
   });
 
-  // 2. Search & Analyze Real O-NET Exams ONLY (2566–2568) referencing official NIETS PDFs
+  // 2. Search & Analyze O-NET Exams (2566–2568 + Pre O-NET 2569) referencing official NIETS PDFs
   app.post('/api/search-onet-exams', async (req: Request, res: Response) => {
     try {
       const body = req.body as {
@@ -227,9 +229,20 @@ async function startServer() {
 
       const subject = typeof body.subject === 'string' && SUBJECT_NAMES[body.subject] ? body.subject : 'math';
       const subjectLabel = SUBJECT_NAMES[subject];
-      const rawYear = typeof body.year === 'string' ? body.year.trim().slice(0, 20) : '2566-2568';
+      const rawYear = typeof body.year === 'string' ? body.year.trim().slice(0, 20) : '2566-2569';
       const year =
-        rawYear === '2566' || rawYear === '2567' || rawYear === '2568' ? rawYear : '2566-2568';
+        rawYear === '2566' ||
+        rawYear === '2567' ||
+        rawYear === '2568' ||
+        rawYear === '2569'
+          ? rawYear
+          : '2566-2569';
+      const examCategory =
+        body.examCategory === 'real_onet' || body.examCategory === 'pre_onet'
+          ? body.examCategory
+          : year === '2569'
+          ? 'pre_onet'
+          : 'all';
       const topic = typeof body.topic === 'string' ? body.topic.trim().slice(0, 200) : '';
       const count = typeof body.count === 'number' ? Math.min(8, Math.max(2, Math.round(body.count))) : 4;
       const mode = body.mode === 'ai' ? 'ai' : 'free';
@@ -237,7 +250,7 @@ async function startServer() {
       if (mode === 'free') {
         const freeResult = freeSearchOnetExams({
           subject,
-          examCategory: 'real_onet',
+          examCategory,
           year,
           topic,
           count,
@@ -246,11 +259,19 @@ async function startServer() {
         return;
       }
 
-      const orderedNiets = getNietsSourcesByYear(year === '2566-2568' ? 'all' : year, subject);
+      const orderedNiets = getNietsSourcesByYear(
+        year === '2566-2569' || year === '2569' ? 'all' : year,
+        subject
+      );
       const spec67 = getOnetOfficialSpecForYear('2567', subject);
       const spec68 = getOnetOfficialSpecForYear('2568', subject);
+      const spec69 = getOnetOfficialSpecForYear('2569', subject);
       const yearLabel =
-        year === '2566-2568' ? 'ปีการศึกษา 2566–2568 (เน้นข้อสอบจริง สทศ.)' : `ปีการศึกษา ${year}`;
+        year === '2566-2569'
+          ? 'ปีการศึกษา 2566–2568 และ Pre O-NET ปี 2569'
+          : year === '2569'
+          ? 'Pre O-NET ปีการศึกษา 2569 (อ้างอิงมาตรฐาน 66–68)'
+          : `ปีการศึกษา ${year}`;
 
       const ai = getAiClient();
 
@@ -261,12 +282,13 @@ async function startServer() {
       const searchPrompt = `ค้นหาข้อมูลจากเอกสารข้อสอบจริง O-NET ระดับชั้น ม.3 ของ สทศ. (NIETS) วิชา${subjectLabel} ช่วง${yearLabel}${topic ? ` เน้นหัวข้อ "${topic}"` : ''}
 เอกสารอ้างอิงทางการของ สทศ. ที่ต้องยึดเป็นหลัก:
 ${officialPdfListText}
-โครงสร้างจำนวนข้อจริง:
+โครงสร้างจำนวนข้อจริง (60 นาที/วิชา):
+- Pre O-NET 2569 (อ้างอิงมาตรฐาน 66–68): ${spec69?.summaryText || ''}
 - ปี 2568: ${spec68?.summaryText || ''}
 - ปี 2567: ${spec67?.summaryText || ''}
-กรุณาสรุปเป็นภาษาไทยให้ครบถ้วนโดยไม่อ้างอิงข้อสอบ Blueprint ปี 69:
-1. บทวิเคราะห์เนื้อหา ตัวชี้วัด และรูปแบบข้อสอบจริง O-NET ม.3 วิชา${subjectLabel} ช่วงปี 2566–2568
-2. ตัวอย่างข้อสอบจริง O-NET ปี 2566–2568 จำนวน ${count} ข้อ พร้อมตัวเลือก 4 ข้อ เฉลย คำอธิบาย และรหัสตัวชี้วัด`;
+กรุณาสรุปเป็นภาษาไทยให้ครบถ้วนโดยอ้างอิงมาตรฐาน/ตัวชี้วัดข้อสอบจริงปี 2566–2568 และ Pre O-NET 2569:
+1. บทวิเคราะห์เนื้อหา ตัวชี้วัด และรูปแบบข้อสอบ O-NET ม.3 วิชา${subjectLabel} ช่วงปี 2566–2568 และแนว Pre O-NET 2569
+2. ตัวอย่างข้อสอบอ้างอิงมาตรฐาน O-NET ปี 2566–2568 / Pre O-NET 2569 จำนวน ${count} ข้อ พร้อมตัวเลือก 4 ข้อ เฉลย คำอธิบาย และรหัสตัวชี้วัด`;
 
       const groundedResponse = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
@@ -297,14 +319,14 @@ ${officialPdfListText}
         }
       }
 
-      const structurePrompt = `จากข้อมูลข้อสอบจริง O-NET ม.3 วิชา${subjectLabel} (${yearLabel}) ด้านล่างนี้:
+      const structurePrompt = `จากข้อมูลข้อสอบ O-NET ม.3 วิชา${subjectLabel} (${yearLabel}) ด้านล่างนี้:
 ---
 ${groundedText}
 ---
-จงแปลงข้อมูลข้างต้นเป็น JSON (ห้ามอ้างอิง Blueprint ปี 69 ให้ยึดข้อสอบจริงปี 2566–2568 เท่านั้น):
+จงแปลงข้อมูลข้างต้นเป็น JSON (อ้างอิงมาตรฐานและตัวชี้วัดข้อสอบจริงปี 2566–2568 และแนว Pre O-NET 2569):
 1. analysisSummary: บทวิเคราะห์ข้อสอบจริงปี 2566–2568 จุดเน้นสำคัญและคำแนะนำสำหรับครู (3-5 ประโยค)
 2. blueprintTrends: รายการจุดเน้นและรูปแบบข้อสอบจริงที่พบจากเอกสาร สทศ. 3-5 ข้อ
-3. questions: ข้อสอบปรนัย 4 ตัวเลือก จำนวน ${count} ข้อ จากเนื้อหา O-NET ปี 2566–2568 โดยระบุปีใน sourceLabel เช่น "ข้อสอบจริง O-NET 2567" หรือ "ข้อสอบจริง O-NET 2568"`;
+3. questions: ข้อสอบปรนัย 4 ตัวเลือก จำนวน ${count} ข้อ จากเนื้อหา O-NET ปี 2566–2568 / Pre O-NET 2569 โดยระบุปีใน sourceLabel เช่น "ข้อสอบจริง O-NET 2567", "ข้อสอบจริง O-NET 2568", หรือ "Pre O-NET 2569"`;
 
       const structuredResponse = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
@@ -393,7 +415,7 @@ ${groundedText}
     }
   });
 
-  // 3. Generate O-NET Questions (Strictly Real Year Count OR Teacher Custom 2566–2568 Content; NO Blueprint 69)
+  // 3. Generate O-NET Questions (Real Year 66-68 / Pre O-NET 69 OR Custom Referencing O-NET 66-68 Standards)
   app.post('/api/generate-onet-questions', async (req: Request, res: Response) => {
     try {
       const body = req.body as {
@@ -415,8 +437,13 @@ ${groundedText}
       ) as 'thai' | 'math' | 'sci' | 'eng';
       const subjectLabel = SUBJECT_NAMES[subject];
       const year = (
-        body.year === '2566' || body.year === '2567' || body.year === '2568' ? body.year : '2568'
-      ) as '2566' | '2567' | '2568';
+        body.year === '2566' ||
+        body.year === '2567' ||
+        body.year === '2568' ||
+        body.year === '2569'
+          ? body.year
+          : '2568'
+      ) as '2566' | '2567' | '2568' | '2569';
       const difficulty =
         body.difficulty === 'ง่าย' || body.difficulty === 'ยาก' ? body.difficulty : 'ปานกลาง';
       const allowedTypes = new Set<OnetQuestionType>([
@@ -429,15 +456,21 @@ ${groundedText}
         'dnd',
         'dropdown',
       ]);
-      const questionType: OnetQuestionType = allowedTypes.has(body.questionType as OnetQuestionType)
-        ? (body.questionType as OnetQuestionType)
-        : 'mc';
-      const count = typeof body.count === 'number' ? Math.min(20, Math.max(1, Math.round(body.count))) : 4;
+      const questionType: OnetQuestionType | 'mixed_practice' =
+        body.questionType === 'mixed_practice'
+          ? 'mixed_practice'
+          : allowedTypes.has(body.questionType as OnetQuestionType)
+          ? (body.questionType as OnetQuestionType)
+          : 'mixed_practice';
+      const count = PRACTICE_EXAM_QUESTION_COUNT;
       const topicHint = typeof body.topicHint === 'string' ? body.topicHint.trim().slice(0, 200) : '';
       const referenceYear =
-        body.referenceYear === '2566' || body.referenceYear === '2567' || body.referenceYear === '2568'
+        body.referenceYear === '2566' ||
+        body.referenceYear === '2567' ||
+        body.referenceYear === '2568' ||
+        body.referenceYear === '2569'
           ? body.referenceYear
-          : '2566-2568';
+          : '2566-2569';
       const allowedTopics = ONET_66_68_OFFICIAL_CONTENT[subject];
       const matchedTopic =
         allowedTopics.find((t) => t.standard === body.standard) || allowedTopics[0];
@@ -461,10 +494,10 @@ ${groundedText}
 
       const ai = getAiClient();
 
-      // Mode 1 (AI): Real Exam Year Mode — strictly lock exact total question count & format breakdown for that year
+      // Mode 1 (AI): Real Exam Year 66-68 / Pre O-NET 69 Mode — strictly lock exact total question count
       if (createMode === 'real_year') {
         const spec = getOnetOfficialSpecForYear(year, subject);
-        const pdfRef = getNietsSourcesByYear(year === '2566' ? '2567' : year, subject)[0];
+        const pdfRef = getNietsSourcesByYear(year === '2567' ? '2567' : '2568', subject)[0];
         const baseTemplate = freeGenerateOnetQuestions({
           createMode: 'real_year',
           subject,
@@ -473,12 +506,16 @@ ${groundedText}
         });
 
         const mcTarget = spec?.formats.find((f) => f.type === 'mc')?.count ?? baseTemplate.questions.length;
-        const prompt = `คุณคือผู้เชี่ยวชาญข้อสอบจริง O-NET ชั้น ม.3 (สทศ.)
-จงสร้างข้อสอบปรนัย 4 ตัวเลือก วิชา${subjectLabel} (${subject}) อ้างอิงข้อสอบจริง O-NET ปีการศึกษา ${year} (${pdfRef?.fileName || 'สทศ.'})
+        const examContextLabel =
+          year === '2569'
+            ? 'ข้อสอบ Pre O-NET ปีการศึกษา 2569 (อ้างอิงมาตรฐานและตัวชี้วัดข้อสอบจริงปี 2566–2568)'
+            : `ข้อสอบจริง O-NET ปีการศึกษา ${year} (${pdfRef?.fileName || 'สทศ.'})`;
+        const prompt = `คุณคือผู้เชี่ยวชาญข้อสอบ O-NET ชั้น ม.3 (สทศ.)
+จงสร้างข้อสอบปรนัย 4 ตัวเลือก วิชา${subjectLabel} (${subject}) สำหรับ${examContextLabel}
 จำนวนที่ต้องการสร้าง: ${Math.min(15, mcTarget)} ข้อ (ระดับความยาก: ${difficulty})
-เนื้อหาต้องอยู่ในขอบเขตข้อสอบจริง O-NET ปี ${year} ดังนี้:
+เนื้อหาต้องอ้างอิงมาตรฐาน/ตัวชี้วัดข้อสอบจริง O-NET ปี 2566–2568 ดังนี้:
 ${allowedTopics.map((t) => `- ${t.topic} (${t.standard})`).join('\n')}
-ส่งกลับเป็น JSON ตาม schema เท่านั้น (ห้ามอ้างอิง Blueprint ปี 69)`;
+ส่งกลับเป็น JSON ตาม schema เท่านั้น`;
 
         const aiResp = await ai.models.generateContent({
           model: 'gemini-4-hydrogen',
@@ -551,15 +588,21 @@ ${allowedTopics.map((t) => `- ${t.topic} (${t.standard})`).join('\n')}
         });
 
         res.json({
-          blueprintNote: `สร้างข้อสอบโหมดข้อสอบจริง ปีการศึกษา ${year} วิชา${subjectLabel} ครบ ${lockedQuestions.length} ข้อ (ยึดตามจำนวนข้อและรูปแบบจริงของปี ${year}: ${spec?.summaryText || ''})`,
+          blueprintNote:
+            year === '2569'
+              ? `สร้างข้อสอบ Pre O-NET ปีการศึกษา 2569 วิชา${subjectLabel} ครบ ${lockedQuestions.length} ข้อ (อ้างอิงมาตรฐาน 66–68: ${spec?.summaryText || ''})`
+              : `สร้างข้อสอบโหมดข้อสอบจริง ปีการศึกษา ${year} วิชา${subjectLabel} ครบ ${lockedQuestions.length} ข้อ (ยึดตามจำนวนข้อและรูปแบบจริงของปี ${year}: ${spec?.summaryText || ''})`,
           sourcePdf: baseTemplate.sourcePdf,
           questions: lockedQuestions,
         });
         return;
       }
 
-      // Mode 2 (AI): Teacher custom creation strictly scoped to O-NET 2566–2568 official content
-      if (questionType !== 'mc' && questionType !== 'dnd' && questionType !== 'dropdown') {
+      // Mode 2 (AI): Teacher custom creation (non-real O-NET) — fixed 20 questions per set for practice mode
+      if (
+        questionType === 'mixed_practice' ||
+        (questionType !== 'mc' && questionType !== 'dnd' && questionType !== 'dropdown')
+      ) {
         const freeStructured = freeGenerateOnetQuestions({
           createMode: 'custom_66_68',
           subject,
@@ -570,7 +613,93 @@ ${allowedTopics.map((t) => `- ${t.topic} (${t.standard})`).join('\n')}
           topicHint,
           referenceYear,
         });
-        res.json(freeStructured);
+        if (questionType !== 'mixed_practice') {
+          res.json(freeStructured);
+          return;
+        }
+
+        // For mixed_practice with AI mode, generate 14 fresh AI MC items + 3 DnD + 3 Dropdown = 20 items
+        const mcPrompt = `คุณคือผู้เชี่ยวชาญข้อสอบ O-NET ชั้นมัธยมศึกษาปีที่ 3 (สทศ.)
+จงสร้างข้อสอบปรนัย 4 ตัวเลือก จำนวน 14 ข้อ สำหรับชุดฝึกฝนนักเรียน อ้างอิงมาตรฐาน O-NET ปี 2566–2568 และ Pre O-NET 2569
+- วิชา: ${subjectLabel} (${subject})
+- หัวข้อหลัก: ${matchedTopic.topic} (${matchedTopic.standard})
+- ระดับความยาก: ${difficulty}
+${topicHint ? `- ประเด็นเสริม: ${topicHint}\n` : ''}ส่งกลับ JSON ที่มี questions 14 ข้อเท่านั้น`;
+
+        const mcAiResp = await ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: mcPrompt,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                questions: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      standard: { type: Type.STRING },
+                      question: { type: Type.STRING },
+                      options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                      correctAnswer: { type: Type.INTEGER },
+                      explanation: { type: Type.STRING },
+                    },
+                    required: ['standard', 'question', 'options', 'correctAnswer', 'explanation'],
+                  },
+                },
+              },
+              required: ['questions'],
+            },
+          },
+        });
+
+        const mcParsed = JSON.parse((mcAiResp.text ?? '{}').trim()) as {
+          questions?: Array<{
+            standard?: string;
+            question?: string;
+            options?: string[];
+            correctAnswer?: number;
+            explanation?: string;
+          }>;
+        };
+        const aiMcList = (mcParsed.questions ?? [])
+          .filter((q) => q.question && q.question.trim())
+          .slice(0, 14)
+          .map((q) => {
+            const opts = Array.isArray(q.options) ? q.options.slice(0, 4).map(String) : [];
+            while (opts.length < 4) opts.push(`ตัวเลือก ${opts.length + 1}`);
+            const corr =
+              typeof q.correctAnswer === 'number' && q.correctAnswer >= 0 && q.correctAnswer <= 3
+                ? q.correctAnswer
+                : 0;
+            return {
+              subject,
+              type: 'mc' as const,
+              standard: String(q.standard || matchedTopic.standard).trim(),
+              difficultyTarget: difficulty,
+              sourceLabel: `ชุดฝึกฝน 20 ข้อ (ครูสร้างอ้างอิงมาตรฐาน O-NET ${referenceYear})`,
+              question: String(q.question || '').trim(),
+              options: opts,
+              correctAnswer: corr,
+              explanation: String(q.explanation || '').trim(),
+            };
+          });
+
+        const baseInteractive = freeStructured.questions.filter((q) => q.type !== 'mc').slice(0, 6);
+        const baseMcFallback = freeStructured.questions.filter((q) => q.type === 'mc');
+        const combined: FreeStudioQuestion[] = [...aiMcList];
+        let fbIdx = 0;
+        while (combined.length < 14 && fbIdx < baseMcFallback.length) {
+          combined.push(baseMcFallback[fbIdx++]);
+        }
+        const final20 = [...combined.slice(0, 14), ...baseInteractive].slice(0, count);
+
+        res.json({
+          blueprintNote: `สร้างชุดฝึกฝนโดยครูครบ ${final20.length} ข้อ (ปรนัย AI + Dropdown + Drag & Drop) อ้างอิงมาตรฐาน O-NET 66–68 & Pre 69`,
+          sourcePdf: freeStructured.sourcePdf,
+          questions: final20,
+        });
         return;
       }
 
@@ -583,10 +712,10 @@ ${allowedTopics.map((t) => `- ${t.topic} (${t.standard})`).join('\n')}
 
       const pdfRef = getNietsSourcesByYear(referenceYear === '2567' ? '2567' : '2568', subject)[0];
       const prompt = `คุณคือผู้เชี่ยวชาญข้อสอบ O-NET ชั้นมัธยมศึกษาปีที่ 3 (สทศ.)
-จงสร้างข้อสอบใหม่จำนวน ${count} ข้อ โดยจำกัดเนื้อหาให้อยู่ในขอบเขตข้อสอบจริง O-NET ปีการศึกษา 2566–2568 เท่านั้น (ห้ามอ้างอิง Test Blueprint ปี 69)
+จงสร้างข้อสอบใหม่จำนวน ${count} ข้อ โดยอ้างอิงมาตรฐานและตัวชี้วัดของการสอบจริง O-NET ปีการศึกษา 2566–2568 รวมถึงแนวข้อสอบ Pre O-NET ปี 2569
 - กลุ่มสาระ/วิชา: ${subjectLabel} (${subject})
 - ปีเนื้อหาอ้างอิง: ${referenceYear} (${pdfRef?.fileName || 'สทศ.'})
-- เนื้อหา O-NET ปี 66–68 เป้าหมาย: ${matchedTopic.topic}
+- เนื้อหา O-NET ปี 66–68 / Pre O-NET 69 เป้าหมาย: ${matchedTopic.topic}
 - มาตรฐานและตัวชี้วัด: ${matchedTopic.standard}
 - ระดับความยาก: ${difficulty}
 ${topicHint ? `- ประเด็น/บริบทเสริมที่ครูระบุ: ${topicHint}\n` : ''}- รูปแบบข้อสอบ: ${typeInstruction}

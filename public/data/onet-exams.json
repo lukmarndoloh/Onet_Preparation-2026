@@ -298,5 +298,67 @@
     "options": ["has used", "has been used", "is using", "was using"],
     "correctAnswer": 1,
     "explanation": "ประธาน \"The new science laboratory\" เป็นผู้ถูกใช้ (Passive Voice) ร่วมกับ \"since last Monday\" จึงใช้ Present Perfect Passive: has been + V.3"
+  },
+  {
+    "subject": "math",
+    "category": "pre_onet",
+    "year": "2569",
+    "sourceLabel": "แนวข้อสอบ Pre O-NET ปี 2569 (อ้างอิงมาตรฐาน O-NET 66–68)",
+    "standard": "ค 1.2 ม.3/1-2 (พหุนามและฟังก์ชันกำลังสอง)",
+    "difficultyTarget": "ปานกลาง",
+    "keywords": ["Pre O-NET 2569", "พหุนาม", "ฟังก์ชันกำลังสอง", "จุดยอด"],
+    "question": "กราฟของฟังก์ชันกำลังสอง y = -(x + 2)² + 9 มีจุดยอดอยู่ที่พิกัดใด และให้ค่าสูงสุดหรือต่ำสุดเท่าใด",
+    "options": [
+      "จุดยอด (-2, 9) ค่าสูงสุดคือ 9",
+      "จุดยอด (2, 9) ค่าสูงสุดคือ 9",
+      "จุดยอด (-2, 9) ค่าต่ำสุดคือ 9",
+      "จุดยอด (2, -9) ค่าต่ำสุดคือ -9"
+    ],
+    "correctAnswer": 0,
+    "explanation": "จาก y = a(x - h)² + k ได้ a = -1 < 0 (กราฟคว่ำ มีค่าสูงสุด) และ x - h = x - (-2) จึงได้จุดยอด (-2, 9) ค่าสูงสุดคือ 9"
+  },
+  {
+    "subject": "sci",
+    "category": "pre_onet",
+    "year": "2569",
+    "sourceLabel": "แนวข้อสอบ Pre O-NET ปี 2569 (อ้างอิงมาตรฐาน O-NET 66–68)",
+    "standard": "ว 2.3 ม.3/8,15 (ไฟฟ้า คลื่น แสง และเลนส์)",
+    "difficultyTarget": "ปานกลาง",
+    "keywords": ["Pre O-NET 2569", "ไฟฟ้า", "กำลังไฟฟ้า", "กฎของโอห์ม"],
+    "question": "หม้อหุงข้าวขนาด 1,200 วัตต์ เสียบใช้งานวันละ 30 นาที เป็นเวลา 30 วัน หากค่าไฟฟ้าหน่วยละ 4 บาท ต้องจ่ายค่าไฟฟ้าเดือนละกี่บาท",
+    "options": ["48 บาท", "72 บาท", "96 บาท", "144 บาท"],
+    "correctAnswer": 1,
+    "explanation": "เวลาใช้งานรวม = (30/60) × 30 = 15 ชั่วโมง; หน่วยไฟฟ้า = (1,200 × 15) / 1,000 = 18 หน่วย; ค่าไฟ = 18 × 4 = 72 บาท"
+  },
+  {
+    "subject": "thai",
+    "category": "pre_onet",
+    "year": "2569",
+    "sourceLabel": "แนวข้อสอบ Pre O-NET ปี 2569 (อ้างอิงมาตรฐาน O-NET 66–68)",
+    "standard": "ท 4.1 ม.3/1,3,4 (คำยืม สมาสสนธิ ระดับภาษา)",
+    "difficultyTarget": "ปานกลาง",
+    "keywords": ["Pre O-NET 2569", "คำสมาส", "คำสนธิ", "ระดับภาษา"],
+    "question": "คำในข้อใดมีทั้งคำสมาสแบบไม่มีสนธิ และคำสมาสที่มีสนธิอยู่ด้วยกัน",
+    "options": [
+      "ภูมิศาสตร์ และ มโหฬาร",
+      "ผลไม้ และ ราชวัง",
+      "แม่น้ำ และ ลูกเสือ",
+      "ก๋วยเตี๋ยว และ ซาลาเปา"
+    ],
+    "correctAnswer": 0,
+    "explanation": "ภูมิศาสตร์ (ภูมิ + ศาสตร์) เป็นคำสมาสแบบไม่มีสนธิ ส่วน มโหฬาร (มหา + โอฬาร) เป็นคำสมาสที่มีสระสนธิ"
+  },
+  {
+    "subject": "eng",
+    "category": "pre_onet",
+    "year": "2569",
+    "sourceLabel": "แนวข้อสอบ Pre O-NET ปี 2569 (อ้างอิงมาตรฐาน O-NET 66–68)",
+    "standard": "ต 1.3 / ต 2.2 ม.3/1 (Grammar, Tenses & Vocabulary)",
+    "difficultyTarget": "ปานกลาง",
+    "keywords": ["Pre O-NET 2569", "If-Clause", "Grammar"],
+    "question": "If the school library ______ earlier on Saturdays, more Grade 9 students would visit to prepare for O-NET.",
+    "options": ["opens", "opened", "will open", "has opened"],
+    "correctAnswer": 1,
+    "explanation": "สังเกตประโยคหลักใช้ \"would visit\" ซึ่งเป็น If-Clause Type 2 (If + Past Simple V.2) จึงต้องใช้ \"opened\""
   }
 ]

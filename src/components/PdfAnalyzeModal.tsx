@@ -126,10 +126,10 @@ export function PdfAnalyzeModal({
             </div>
             <div>
               <h3 className="font-extrabold text-lg text-slate-900">
-                นำเข้าและวิเคราะห์ไฟล์ข้อสอบ PDF (O-NET / Pre O-NET)
+                นำเข้าและวิเคราะห์ไฟล์ข้อสอบ PDF (ข้อสอบจริง O-NET / คลังครู)
               </h3>
               <p className="text-xs text-slate-500">
-                อัปโหลดไฟล์ข้อสอบ PDF เพื่อให้ AI สกัดคำถาม ตัวเลือก เฉลย และจับคู่กับ Test Blueprint
+                อัปโหลดไฟล์ข้อสอบ PDF เพื่อให้ระบบสกัดคำถาม ตัวเลือก เฉลย และจับคู่กับตัวชี้วัด O-NET ปี 2566–2568
               </p>
             </div>
           </div>

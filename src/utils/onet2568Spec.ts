@@ -142,6 +142,13 @@ export const QUESTION_TYPE_META: Record<
   },
 };
 
+export const ONET_EXAM_DURATION_MINUTES = 60;
+export const ONET_EXAM_DURATION_SECONDS = 60 * 60; // 1 ชั่วโมง (3,600 วินาที) ต่อรายวิชา
+
+export const PRACTICE_EXAM_QUESTION_COUNT = 20;
+export const PRACTICE_EXAM_DURATION_MINUTES = 40;
+export const PRACTICE_EXAM_DURATION_SECONDS = 40 * 60; // 40 นาที (2,400 วินาที) สำหรับโหมดฝึกฝน
+
 export const ONET_2568_BLUEPRINT_SPEC: Record<
   'thai' | 'math' | 'sci' | 'eng',
   SubjectOnet2568Spec
@@ -150,7 +157,7 @@ export const ONET_2568_BLUEPRINT_SPEC: Record<
     subject: 'thai',
     subjectName: 'ภาษาไทย',
     totalQuestions: 30,
-    durationMinutes: 90,
+    durationMinutes: 60,
     formats: [
       {
         type: 'mc',
@@ -174,7 +181,7 @@ export const ONET_2568_BLUEPRINT_SPEC: Record<
     subject: 'math',
     subjectName: 'คณิตศาสตร์',
     totalQuestions: 20,
-    durationMinutes: 90,
+    durationMinutes: 60,
     formats: [
       {
         type: 'mc',
@@ -202,7 +209,7 @@ export const ONET_2568_BLUEPRINT_SPEC: Record<
     subject: 'sci',
     subjectName: 'วิทยาศาสตร์',
     totalQuestions: 35,
-    durationMinutes: 90,
+    durationMinutes: 60,
     formats: [
       {
         type: 'mc',
@@ -230,7 +237,7 @@ export const ONET_2568_BLUEPRINT_SPEC: Record<
     subject: 'eng',
     subjectName: 'ภาษาอังกฤษ',
     totalQuestions: 32,
-    durationMinutes: 90,
+    durationMinutes: 60,
     formats: [
       {
         type: 'mc',
@@ -359,7 +366,7 @@ export const ONET_2567_BLUEPRINT_SPEC: Record<'thai' | 'math' | 'sci' | 'eng', S
     subject: 'thai',
     subjectName: 'ภาษาไทย',
     totalQuestions: 30,
-    durationMinutes: 90,
+    durationMinutes: 60,
     formats: [
       {
         type: 'mc',
@@ -389,7 +396,7 @@ export const ONET_2567_BLUEPRINT_SPEC: Record<'thai' | 'math' | 'sci' | 'eng', S
     subject: 'math',
     subjectName: 'คณิตศาสตร์',
     totalQuestions: 20,
-    durationMinutes: 90,
+    durationMinutes: 60,
     formats: [
       {
         type: 'mc',
@@ -410,7 +417,7 @@ export const ONET_2567_BLUEPRINT_SPEC: Record<'thai' | 'math' | 'sci' | 'eng', S
     subject: 'sci',
     subjectName: 'วิทยาศาสตร์',
     totalQuestions: 35,
-    durationMinutes: 90,
+    durationMinutes: 60,
     formats: [
       {
         type: 'mc',
@@ -431,7 +438,7 @@ export const ONET_2567_BLUEPRINT_SPEC: Record<'thai' | 'math' | 'sci' | 'eng', S
     subject: 'eng',
     subjectName: 'ภาษาอังกฤษ',
     totalQuestions: 32,
-    durationMinutes: 90,
+    durationMinutes: 60,
     formats: [
       {
         type: 'mc',
@@ -449,7 +456,7 @@ export const ONET_2566_BLUEPRINT_SPEC: Record<'thai' | 'math' | 'sci' | 'eng', S
     subject: 'thai',
     subjectName: 'ภาษาไทย',
     totalQuestions: 30,
-    durationMinutes: 90,
+    durationMinutes: 60,
     formats: [
       {
         type: 'mc',
@@ -469,6 +476,73 @@ export const ONET_2566_BLUEPRINT_SPEC: Record<'thai' | 'math' | 'sci' | 'eng', S
   math: ONET_2567_BLUEPRINT_SPEC.math,
   sci: ONET_2567_BLUEPRINT_SPEC.sci,
   eng: ONET_2567_BLUEPRINT_SPEC.eng,
+};
+
+// โครงสร้างข้อสอบ Pre O-NET ปี 2569 (อ้างอิงมาตรฐาน/ตัวชี้วัดและจำนวนข้อตามข้อสอบจริงปี 2566–2568)
+export const PRE_ONET_2569_SPEC: Record<'thai' | 'math' | 'sci' | 'eng', SubjectOnet2568Spec> = {
+  thai: {
+    subject: 'thai',
+    subjectName: 'ภาษาไทย',
+    totalQuestions: 30,
+    durationMinutes: 60,
+    formats: [
+      { type: 'mc', label: 'ปรนัย 4 ตัวเลือก 1 คำตอบ', shortLabel: 'ปรนัย 4 ตัวเลือก', count: 25 },
+      { type: 'dnd', label: 'ลากวางจับคู่ (Drag & Drop)', shortLabel: 'ลากวางจับคู่', count: 2 },
+      { type: 'dropdown', label: 'เลือกเติมคำ (Dropdown)', shortLabel: 'เลือกเติมคำ', count: 2 },
+      {
+        type: 'subjective_essay',
+        label: 'อัตนัย (ข้อ 30.1 เขียนย่อความ 10 คะแนน + ข้อ 30.2 แสดงความคิดเห็น 20 คะแนน)',
+        shortLabel: 'อัตนัย 2 ข้อย่อย',
+        count: 1,
+      },
+    ],
+    summaryText:
+      'รวม 30 ข้อ (เทียบเท่าข้อสอบจริง): ปรนัย 25 ข้อ • ลากวางจับคู่ 2 ข้อ • เติมคำ Dropdown 2 ข้อ • อัตนัย 1 ข้อ (30 คะแนน)',
+  },
+  math: {
+    subject: 'math',
+    subjectName: 'คณิตศาสตร์',
+    totalQuestions: 20,
+    durationMinutes: 60,
+    formats: [
+      { type: 'mc', label: 'ปรนัย 4 ตัวเลือก 1 คำตอบ', shortLabel: 'ปรนัย 4 ตัวเลือก', count: 13 },
+      { type: 'numeric', label: 'ระบายคำตอบที่เป็นตัวเลข', shortLabel: 'ระบายตัวเลข', count: 2 },
+      { type: 'true_false', label: 'ถูก-ผิด', shortLabel: 'ถูก-ผิด', count: 1 },
+      { type: 'dnd', label: 'ลากวางจับคู่ (Drag & Drop)', shortLabel: 'ลากวางจับคู่', count: 2 },
+      { type: 'dropdown', label: 'เลือกเติมคำ (Dropdown)', shortLabel: 'เลือกเติมคำ', count: 2 },
+    ],
+    summaryText:
+      'รวม 20 ข้อ (เทียบเท่าข้อสอบจริง): ปรนัย 13 ข้อ • ระบายตัวเลข 2 ข้อ • ถูก-ผิด 1 ข้อ • Drag & Drop 2 ข้อ • Dropdown 2 ข้อ',
+  },
+  sci: {
+    subject: 'sci',
+    subjectName: 'วิทยาศาสตร์',
+    totalQuestions: 35,
+    durationMinutes: 60,
+    formats: [
+      { type: 'mc', label: 'ปรนัย 4 ตัวเลือก 1 คำตอบ', shortLabel: 'ปรนัย 4 ตัวเลือก', count: 27 },
+      { type: 'ordering', label: 'เรียงลำดับ', shortLabel: 'เรียงลำดับ', count: 1 },
+      { type: 'complex_mc', label: 'ปรนัยเลือกตอบเชิงซ้อน', shortLabel: 'เลือกตอบเชิงซ้อน', count: 3 },
+      { type: 'dnd', label: 'ลากวางจับคู่ (Drag & Drop)', shortLabel: 'ลากวางจับคู่', count: 2 },
+      { type: 'dropdown', label: 'เลือกเติมคำ (Dropdown)', shortLabel: 'เลือกเติมคำ', count: 2 },
+    ],
+    summaryText:
+      'รวม 35 ข้อ (เทียบเท่าข้อสอบจริง): ปรนัย 27 ข้อ • เรียงลำดับ 1 ข้อ • เชิงซ้อน 3 ข้อ • Drag & Drop 2 ข้อ • Dropdown 2 ข้อ',
+  },
+  eng: {
+    subject: 'eng',
+    subjectName: 'ภาษาอังกฤษ',
+    totalQuestions: 32,
+    durationMinutes: 60,
+    formats: [
+      { type: 'mc', label: 'ปรนัย 4 ตัวเลือก 1 คำตอบ', shortLabel: 'ปรนัย 4 ตัวเลือก', count: 27 },
+      { type: 'ordering', label: 'เรียงลำดับ', shortLabel: 'เรียงลำดับ', count: 1 },
+      { type: 'dnd', label: 'ลากวางจับคู่ (Drag & Drop)', shortLabel: 'ลากวางจับคู่', count: 2 },
+      { type: 'dropdown', label: 'เลือกเติมคำ (Dropdown)', shortLabel: 'เลือกเติมคำ', count: 2 },
+    ],
+    summaryText:
+      'รวม 32 ข้อ (เทียบเท่าข้อสอบจริง): ปรนัย 27 ข้อ • เรียงลำดับ 1 ข้อ • Drag & Drop 2 ข้อ • Dropdown 2 ข้อ',
+  },
 };
 
 // เนื้อหาและขอบเขตข้อสอบ O-NET ม.3 ปีการศึกษา 2566–2568 (ใช้สำหรับโหมดครูเลือกสร้างเอง)
@@ -518,9 +592,15 @@ export function getOnetOfficialSpecForYear(
     return null;
   }
   const y = String(year || '2568').trim();
+  if (y === '2569' || y === 'pre_2569') return PRE_ONET_2569_SPEC[subject];
   if (y === '2567') return ONET_2567_BLUEPRINT_SPEC[subject];
   if (y === '2566') return ONET_2566_BLUEPRINT_SPEC[subject];
   return ONET_2568_BLUEPRINT_SPEC[subject];
+}
+
+export function getSubjectOfficialQuestionCount(subject: string): number {
+  const spec = getOnetOfficialSpecForYear('2568', subject);
+  return spec?.totalQuestions ?? 20;
 }
 
 export function getOnet2568Spec(subject: string): SubjectOnet2568Spec | null {
@@ -912,7 +992,8 @@ export function createStarterQuestionForFormat(
   indexWithinType: number,
   seedOffset = 0
 ): OnetQuestionData {
-  const uid = `Q2568-${subject.toUpperCase()}-${type.toUpperCase()}-${seedOffset + indexWithinType + 1}`;
+  const safeSetTag = examSetId.replace(/[^A-Z0-9_-]/gi, '') || 'SET';
+  const uid = `Q-${safeSetTag}-${subject.toUpperCase()}-${type.toUpperCase()}-${seedOffset + indexWithinType + 1}`;
 
   if (type === 'subjective_essay' && subject === 'thai') {
     return {
@@ -1140,6 +1221,251 @@ export function createStarterQuestionForFormat(
     };
   }
 
+  if (type === 'dnd') {
+    const dndPresets: Record<
+      'thai' | 'math' | 'sci' | 'eng',
+      Array<{
+        standard: string;
+        q: string;
+        pairs: QuestionPairSpec[];
+        exp: string;
+      }>
+    > = {
+      thai: [
+        {
+          standard: 'ท 5.1 ม.3/2 (โวหารภาพพจน์และคุณค่าวรรณคดี)',
+          q: 'จงลากวางจับคู่ตัวอย่างข้อความประพันธ์กับชนิดของโวหารภาพพจน์ให้ถูกต้อง',
+          pairs: [
+            { id: 'p1', left: 'งามละม้ายคล้ายเดือนเพ็ญ', right: 'อุปมา (เปรียบเทียบว่าเหมือน)' },
+            { id: 'p2', left: 'ครูคือประทีปส่องปัญญา', right: 'อุปลักษณ์ (เปรียบเป็น)' },
+            { id: 'p3', left: 'สายลมหนาวกระซิบแผ่ว', right: 'บุคลาธิษฐาน' },
+            { id: 'p4', left: 'คิดถึงแทบขาดใจ', right: 'อติพจน์ (กล่าวเกินจริง)' },
+          ],
+          exp: 'คล้าย = อุปมา, คือ = อุปลักษณ์, สายลมกระซิบ = บุคลาธิษฐาน, แทบขาดใจ = อติพจน์',
+        },
+        {
+          standard: 'ท 4.1 ม.3/1,3,4 (คำยืม สมาสสนธิ ระดับภาษา)',
+          q: 'จงลากวางจับคู่คำต่อไปนี้กับที่มาของคำยืมในภาษาไทยให้ถูกต้อง',
+          pairs: [
+            { id: 'p1', left: 'เสวย, บังคม, ทูล', right: 'คำยืมภาษาเขมร' },
+            { id: 'p2', left: 'ก๋วยเตี๋ยว, ซาลาเปา, เต้าหู้', right: 'คำยืมภาษาจีน' },
+            { id: 'p3', left: 'ปัญญา, เมตตา, กรุณา', right: 'คำยืมภาษาบาลี' },
+            { id: 'p4', left: 'เว็บไซต์, อีเมล, อินเทอร์เน็ต', right: 'คำยืมภาษาอังกฤษ' },
+          ],
+          exp: 'คำราชาศัพท์ส่วนใหญ่มาจากภาษาเขมร คำอาหารการค้ามาจากภาษาจีน และคำธรรมะมาจากบาลีสันสกฤต',
+        },
+      ],
+      math: [
+        {
+          standard: 'ค 2.1 ม.3/1-2 (พื้นที่ผิวและปริมาตร)',
+          q: 'จงลากวางจับคู่รูปเรขาคณิตสามมิติกับสูตรการหาปริมาตรให้ถูกต้อง',
+          pairs: [
+            { id: 'p1', left: 'ทรงกระบอก', right: 'πr²h' },
+            { id: 'p2', left: 'กรวยตรง', right: '(1/3)πr²h' },
+            { id: 'p3', left: 'ทรงกลม', right: '(4/3)πr³' },
+            { id: 'p4', left: 'พีระมิด', right: '(1/3) × พื้นที่ฐาน × สูง' },
+          ],
+          exp: 'สูตรปริมาตรเรขาคณิตสามมิติที่ออกสอบ O-NET ม.3 ปี 66–68',
+        },
+        {
+          standard: 'ค 1.1 ม.3/1 (เลขยกกำลัง)',
+          q: 'จงลากวางจับคู่นิพจน์เลขยกกำลังกับค่าที่เท่ากันให้ถูกต้อง',
+          pairs: [
+            { id: 'p1', left: '2⁻³ × 2⁵', right: '4' },
+            { id: 'p2', left: '3⁰ + 3¹', right: '4 (1 + 3)' },
+            { id: 'p3', left: '5⁴ ÷ 5²', right: '25' },
+            { id: 'p4', left: '√144 - √25', right: '7' },
+          ],
+          exp: 'ใช้สมบัติเลขยกกำลังและรากที่สองในการหาค่าที่เท่ากัน',
+        },
+      ],
+      sci: [
+        {
+          standard: 'ว 2.3 ม.3/8,15 (ไฟฟ้า คลื่น แสง และเลนส์)',
+          q: 'จงลากวางจับคู่ปริมาณทางฟิสิกส์กับสูตรหรือหน่วยวัดมาตรฐานให้ถูกต้อง',
+          pairs: [
+            { id: 'p1', left: 'กฎของโอห์ม', right: 'V = IR (โวลต์)' },
+            { id: 'p2', left: 'กำลังไฟฟ้า', right: 'P = VI (วัตต์)' },
+            { id: 'p3', left: 'อัตราเร็วคลื่น', right: 'v = fλ (เมตร/วินาที)' },
+            { id: 'p4', left: 'หน่วยไฟฟ้า (ยูนิต)', right: '(วัตต์ × ชั่วโมง) ÷ 1,000' },
+          ],
+          exp: 'สูตรคำนวณพื้นฐานในข้อสอบ O-NET วิทยาศาสตร์ ม.3 ปี 66–68',
+        },
+        {
+          standard: 'ว 2.1 ม.3/1 (สมบัติของวัสดุและปฏิกิริยาเคมี)',
+          q: 'จงลากวางจับคู่ประเภทของวัสดุกับสมบัติเด่นให้ถูกต้อง',
+          pairs: [
+            { id: 'p1', left: 'พอลิเมอร์', right: 'น้ำหนักเบา ไม่นำไฟฟ้า ขึ้นรูปง่าย' },
+            { id: 'p2', left: 'เซรามิก', right: 'ทนความร้อนสูง แข็งแต่เปราะ' },
+            { id: 'p3', left: 'โลหะ', right: 'นำความร้อนและไฟฟ้าได้ดี เหนียว' },
+            { id: 'p4', left: 'วัสดุผสม', right: 'รวมวัสดุ 2 ชนิดขึ้นไปเพื่อเสริมสมบัติ' },
+          ],
+          exp: 'สมบัติของวัสดุทั้ง 4 กลุ่มตามตัวชี้วัด ว 2.1 ม.3',
+        },
+      ],
+      eng: [
+        {
+          standard: 'ต 1.3 / ต 2.2 ม.3/1 (Grammar, Tenses & Vocabulary)',
+          q: 'Match each English grammar structure with its correct formula.',
+          pairs: [
+            { id: 'p1', left: 'If-Clause Type 1', right: 'If + V.1, will + V.inf' },
+            { id: 'p2', left: 'If-Clause Type 2', right: 'If + V.2, would + V.inf' },
+            { id: 'p3', left: 'Passive Voice', right: 'Verb to be + V.3' },
+            { id: 'p4', left: 'Present Perfect', right: 'has/have + V.3' },
+          ],
+          exp: 'โครงสร้างไวยากรณ์หลักที่ออกสอบใน O-NET ม.3 ปี 66–68',
+        },
+        {
+          standard: 'ต 1.1 ม.3/4 (Reading Comprehension & Signs)',
+          q: 'Match each public notice with its correct meaning.',
+          pairs: [
+            { id: 'p1', left: 'OUT OF ORDER', right: 'เครื่องเสีย งดใช้งาน' },
+            { id: 'p2', left: 'STAFF ONLY', right: 'เฉพาะเจ้าหน้าที่เท่านั้น' },
+            { id: 'p3', left: 'HANDLE WITH CARE', right: 'จับด้วยความระมัดระวัง' },
+            { id: 'p4', left: 'KEEP OFF THE GRASS', right: 'ห้ามเดินลัดสนามหญ้า' },
+          ],
+          exp: 'ป้ายประกาศสาธารณะที่ออกสอบบ่อยใน O-NET ภาษาอังกฤษ',
+        },
+      ],
+    };
+    const preset = dndPresets[subject][indexWithinType % dndPresets[subject].length];
+    return {
+      id: uid,
+      subject,
+      examSetId,
+      type: 'dnd',
+      maxScore: 1,
+      standard: preset.standard,
+      difficultyTarget: 'ปานกลาง',
+      question: preset.q,
+      pairs: preset.pairs,
+      explanation: preset.exp,
+    };
+  }
+
+  if (type === 'dropdown') {
+    const dropdownPresets: Record<
+      'thai' | 'math' | 'sci' | 'eng',
+      Array<{
+        standard: string;
+        q: string;
+        template: string;
+        blanks: QuestionBlankSpec[];
+        exp: string;
+      }>
+    > = {
+      thai: [
+        {
+          standard: 'ท 4.1 ม.3/1,3,4 (คำยืม สมาสสนธิ ระดับภาษา)',
+          q: 'เลือกคำตอบที่ถูกต้องเติมลงในช่องว่างเรื่องหลักการสร้างคำในภาษาไทย',
+          template:
+            'คำว่า "ราชโอรส" เกิดจากการรวมคำบาลี-สันสกฤตโดยไม่กลมกลืนเสียง จัดเป็น [blank1] ส่วนคำว่า "ธันวาคม" เกิดจากการกลมกลืนเสียงสระ จัดเป็น [blank2]',
+          blanks: [
+            { id: 'blank1', options: ['คำสมาสแบบไม่มีสนธิ', 'คำประสม', 'คำซ้อน'], correct: 'คำสมาสแบบไม่มีสนธิ' },
+            { id: 'blank2', options: ['สระสนธิ', 'พยัญชนะสนธิ', 'นิคหิตสนธิ'], correct: 'สระสนธิ' },
+          ],
+          exp: 'ราช+โอรส ชนกันตรงๆ เป็นคำสมาส ส่วน ธันว+อาคม กลมกลืนสระเป็นสระสนธิ',
+        },
+        {
+          standard: 'ท 1.1 ม.3/3 (การอ่านจับใจความและแยกข้อเท็จจริง)',
+          q: 'เลือกคำตอบเติมในช่องว่างเพื่อจำแนกข้อเท็จจริงและข้อคิดเห็น',
+          template:
+            'ข้อความ "ประเทศไทยมี 77 จังหวัดรวมกรุงเทพมหานคร" เป็น [blank1] ส่วนข้อความ "ทะเลภาคใต้งดงามที่สุดในโลก" เป็น [blank2]',
+          blanks: [
+            { id: 'blank1', options: ['ข้อเท็จจริง', 'ข้อคิดเห็น', 'คำขวัญ'], correct: 'ข้อเท็จจริง' },
+            { id: 'blank2', options: ['ข้อเท็จจริง', 'ข้อคิดเห็น', 'บทนิยาม'], correct: 'ข้อคิดเห็น' },
+          ],
+          exp: 'ข้อมูลที่ตรวจสอบพิสูจน์ได้คือข้อเท็จจริง ส่วนการประเมินค่า "ที่สุด" คือข้อคิดเห็น',
+        },
+      ],
+      math: [
+        {
+          standard: 'ค 2.1 ม.3/1-2 (พื้นที่ผิวและปริมาตร)',
+          q: 'เลือกคำตอบเติมลงในช่องว่างเพื่อหาปริมาตรทรงกระบอกรัศมี 7 ซม. สูง 10 ซม. (π ≈ 22/7)',
+          template: 'สูตรปริมาตรทรงกระบอกคือ [blank1] เมื่อแทนค่าจะได้ปริมาตรเท่ากับ [blank2] ลูกบาศก์เซนติเมตร',
+          blanks: [
+            { id: 'blank1', options: ['πr²h', '(1/3)πr²h', '2πrh'], correct: 'πr²h' },
+            { id: 'blank2', options: ['440', '1,540', '513'], correct: '1,540' },
+          ],
+          exp: 'ปริมาตรทรงกระบอก = (22/7) × 7 × 7 × 10 = 1,540 ลบ.ซม.',
+        },
+        {
+          standard: 'ค 3.1-3.2 ม.3/1 (แผนภาพกล่องและความน่าจะเป็น)',
+          q: 'เลือกคำตอบเติมลงในช่องว่างเกี่ยวกับแผนภาพกล่องและความน่าจะเป็น',
+          template:
+            'ข้อมูลระหว่าง Q₁ ถึง Q₃ คิดเป็นร้อยละ [blank1] ของข้อมูลทั้งหมด และเมื่อทอดลูกเต๋า 1 ลูกพร้อมโยนเหรียญ 1 เหรียญ จะเกิดผลลัพธ์ทั้งหมด [blank2] แบบ',
+          blanks: [
+            { id: 'blank1', options: ['25%', '50%', '75%'], correct: '50%' },
+            { id: 'blank2', options: ['8', '12', '36'], correct: '12' },
+          ],
+          exp: 'ช่วง Q₁ ถึง Q₃ ครอบคลุม 50% ตรงกลาง และจำนวนผลลัพธ์ = 6 × 2 = 12 แบบ',
+        },
+      ],
+      sci: [
+        {
+          standard: 'ว 1.1 ม.3/4 (การถ่ายทอดพลังงานในระบบนิเวศ)',
+          q: 'เลือกคำตอบเติมในช่องว่างเกี่ยวกับระบบนิเวศและปรากฏการณ์น้ำขึ้นน้ำลง',
+          template:
+            'การถ่ายทอดพลังงานในโซ่อาหารเป็นไปตามกฎ [blank1] และปรากฏการณ์น้ำเกิดมักเกิดขึ้นในวัน [blank2]',
+          blanks: [
+            { id: 'blank1', options: ['10%', '50%', '100%'], correct: '10%' },
+            { id: 'blank2', options: ['ขึ้น 15 ค่ำ และแรม 15 ค่ำ', 'ขึ้น 8 ค่ำ และแรม 8 ค่ำ', 'ขึ้น 4 ค่ำ'], correct: 'ขึ้น 15 ค่ำ และแรม 15 ค่ำ' },
+          ],
+          exp: 'พลังงานส่งต่อลำดับละ 10% และน้ำเกิดเกิดเมื่อดวงอาทิตย์ โลก และดวงจันทร์อยู่แนวเส้นตรงเดียวกัน',
+        },
+        {
+          standard: 'ว 2.1 ม.3/1 (สมบัติของวัสดุและปฏิกิริยาเคมี)',
+          q: 'เลือกคำตอบเติมในช่องว่างเรื่องวัสดุพอลิเมอร์และอัตราการเกิดปฏิกิริยาเคมี',
+          template:
+            'พลาสติกจัดเป็นวัสดุประเภท [blank1] และการบดสารตั้งต้นให้เป็นผงละเอียดจะทำให้ปฏิกิริยาเกิด [blank2]',
+          blanks: [
+            { id: 'blank1', options: ['พอลิเมอร์', 'เซรามิก', 'โลหะเจือ'], correct: 'พอลิเมอร์' },
+            { id: 'blank2', options: ['เร็วขึ้น', 'ช้าลง', 'เท่าเดิม'], correct: 'เร็วขึ้น' },
+          ],
+          exp: 'พลาสติกเป็นพอลิเมอร์ และการเพิ่มพื้นที่ผิวสัมผัสช่วยเร่งอัตราการเกิดปฏิกิริยาเคมี',
+        },
+      ],
+      eng: [
+        {
+          standard: 'ต 1.3 / ต 2.2 ม.3/1 (Grammar, Tenses & Vocabulary)',
+          q: 'Choose the correct grammar forms to complete the paragraph.',
+          template:
+            'If it [blank1] tomorrow, we will cancel the outdoor activity. Our team [blank2] for this competition since last month.',
+          blanks: [
+            { id: 'blank1', options: ['rain', 'rains', 'rained'], correct: 'rains' },
+            { id: 'blank2', options: ['practice', 'practiced', 'has practiced'], correct: 'has practiced' },
+          ],
+          exp: 'If-Clause Type 1 ใช้ rains และมี since last month ใช้ Present Perfect (has practiced)',
+        },
+        {
+          standard: 'ต 1.2 ม.3/1 (Situational Dialogues)',
+          q: 'Choose the most polite responses to complete the dialogue.',
+          template:
+            'Tourist: "Excuse me, could you tell me how to get to the train station?"\nStudent: "[blank1] Go straight and turn left."\nTourist: "Thank you."\nStudent: "[blank2]"',
+          blanks: [
+            { id: 'blank1', options: ['Sure, no problem.', 'Never mind.', 'Congratulations!'], correct: 'Sure, no problem.' },
+            { id: 'blank2', options: ['You are welcome.', 'See you yesterday.', 'Good luck.'], correct: 'You are welcome.' },
+          ],
+          exp: 'ตอบรับคำขอร้องใช้ Sure, no problem. และตอบรับคำขอบคุณใช้ You are welcome.',
+        },
+      ],
+    };
+    const preset = dropdownPresets[subject][indexWithinType % dropdownPresets[subject].length];
+    return {
+      id: uid,
+      subject,
+      examSetId,
+      type: 'dropdown',
+      maxScore: 1,
+      standard: preset.standard,
+      difficultyTarget: 'ปานกลาง',
+      question: preset.q,
+      template: preset.template,
+      blanks: preset.blanks,
+      explanation: preset.exp,
+    };
+  }
+
   // Default MC templates per subject (with slight variation across slots)
   const templatePool =
     subject === 'thai'
@@ -1152,7 +1478,7 @@ export function createStarterQuestionForFormat(
 
   const tpl = templatePool[indexWithinType % templatePool.length];
   const cycleRound = Math.floor(indexWithinType / templatePool.length);
-  const variationSuffix = cycleRound > 0 ? ` [แนวข้อสอบจริง O-NET ชุดที่ ${cycleRound + 1}]` : '';
+  const variationSuffix = cycleRound > 0 ? ` [แนวข้อสอบ O-NET ชุดที่ ${cycleRound + 1}]` : '';
 
   return {
     id: uid,
@@ -1180,9 +1506,17 @@ export function buildMissingOnetQuestionsForYear(
   let seqSeed = Date.now() % 100000;
 
   for (const sub of targetSubjects) {
+    const spec = getOnetOfficialSpecForYear(year, sub) || ONET_2568_BLUEPRINT_SPEC[sub];
+    const currentSubTotal = existingQuestions.filter(
+      (q) => q.examSetId === examSetId && q.subject === sub
+    ).length;
+    let remainingCapacity = Math.max(0, spec.totalQuestions - currentSubTotal);
+    if (remainingCapacity === 0) continue;
+
     const quotaStatus = computeOnetQuotaStatusForYear(existingQuestions, examSetId, year, sub);
     for (const fmt of quotaStatus.formats) {
-      for (let i = 0; i < fmt.remaining; i++) {
+      const toCreate = Math.min(fmt.remaining, remainingCapacity);
+      for (let i = 0; i < toCreate; i++) {
         seqSeed += 1;
         let q = createStarterQuestionForFormat(
           examSetId,
@@ -1195,12 +1529,14 @@ export function buildMissingOnetQuestionsForYear(
           seqSeed += 1;
           q = {
             ...q,
-            id: `Q${year}-${sub.toUpperCase()}-${fmt.type.toUpperCase()}-${seqSeed}`,
+            id: `Q${year}-${examSetId}-${sub.toUpperCase()}-${fmt.type.toUpperCase()}-${seqSeed}`,
           };
         }
         existingIds.add(q.id);
         created.push(q);
+        remainingCapacity -= 1;
       }
+      if (remainingCapacity <= 0) break;
     }
   }
 
@@ -1213,4 +1549,58 @@ export function buildMissingOnet2568Questions(
   targetSubjects: Array<'thai' | 'math' | 'sci' | 'eng'> = ['thai', 'math', 'sci', 'eng']
 ): OnetQuestionData[] {
   return buildMissingOnetQuestionsForYear(existingQuestions, examSetId, '2568', targetSubjects);
+}
+
+export function buildStarterTeacherPracticeQuestions(
+  existingQuestions: OnetQuestionData[],
+  examSetId = 'SET-TEACHER-PRACTICE',
+  targetSubjects: Array<'thai' | 'math' | 'sci' | 'eng'> = ['thai', 'math', 'sci', 'eng']
+): OnetQuestionData[] {
+  const existingIds = new Set(existingQuestions.map((q) => q.id));
+  const created: OnetQuestionData[] = [];
+  let seqSeed = Date.now() % 100000;
+
+  const practiceMix: Array<{ type: OnetQuestionType; count: number }> = [
+    { type: 'mc', count: 14 },
+    { type: 'dnd', count: 3 },
+    { type: 'dropdown', count: 3 },
+  ];
+
+  for (const sub of targetSubjects) {
+    const currentSubTotal = existingQuestions.filter(
+      (q) => q.examSetId === examSetId && q.subject === sub
+    ).length;
+    let remaining = Math.max(0, PRACTICE_EXAM_QUESTION_COUNT - currentSubTotal);
+    if (remaining === 0) continue;
+
+    for (const fmt of practiceMix) {
+      const currentFmtCount = existingQuestions.filter(
+        (q) => q.examSetId === examSetId && q.subject === sub && q.type === fmt.type
+      ).length;
+      const toCreate = Math.min(Math.max(0, fmt.count - currentFmtCount), remaining);
+      for (let i = 0; i < toCreate; i++) {
+        seqSeed += 1;
+        let q = createStarterQuestionForFormat(
+          examSetId,
+          sub,
+          fmt.type,
+          currentFmtCount + i,
+          seqSeed
+        );
+        while (existingIds.has(q.id)) {
+          seqSeed += 1;
+          q = {
+            ...q,
+            id: `QPRAC-${sub.toUpperCase()}-${fmt.type.toUpperCase()}-${seqSeed}`,
+          };
+        }
+        existingIds.add(q.id);
+        created.push(q);
+        remaining -= 1;
+      }
+      if (remaining <= 0) break;
+    }
+  }
+
+  return created;
 }

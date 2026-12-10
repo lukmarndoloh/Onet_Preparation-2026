@@ -28,6 +28,8 @@ import {
   NIETS_2567_OFFICIAL_PDF_SOURCES,
   NIETS_2568_OFFICIAL_PDF_SOURCES,
   ONET_66_68_OFFICIAL_CONTENT,
+  PRACTICE_EXAM_DURATION_MINUTES,
+  PRACTICE_EXAM_QUESTION_COUNT,
   type OnetQuestionType,
 } from '../utils/onet2568Spec';
 
@@ -72,7 +74,11 @@ interface BlueprintStandardRef {
 interface ExamSearchAndGeneratorTabProps {
   examSets: Array<{ id: string; title: string; category: string; year: string }>;
   blueprintStandards?: BlueprintStandardRef[];
-  onImportQuestions: (examSetId: string, items: StudioQuestionItem[]) => void;
+  onImportQuestions: (
+    examSetId: string,
+    items: StudioQuestionItem[],
+    options?: { replaceSubject?: boolean; subject?: string }
+  ) => void;
 }
 
 const SUBJECT_OPTIONS: Array<{ id: 'thai' | 'math' | 'sci' | 'eng'; name: string }> = [
@@ -89,9 +95,9 @@ export function ExamSearchAndGeneratorTab({
   const [activeTool, setActiveTool] = useState<'search' | 'generate'>('search');
   const [engineMode, setEngineMode] = useState<'free' | 'ai'>('free');
 
-  // Search & Analyze state (ONLY real O-NET 2566–2568)
+  // Search & Analyze state (O-NET 2566–2568 + Pre O-NET 2569)
   const [searchSubject, setSearchSubject] = useState<'thai' | 'math' | 'sci' | 'eng'>('math');
-  const [searchYear, setSearchYear] = useState<'2566-2568' | '2568' | '2567' | '2566'>('2566-2568');
+  const [searchYear, setSearchYear] = useState<'2566-2569' | '2569' | '2568' | '2567' | '2566'>('2566-2569');
   const [searchTopic, setSearchTopic] = useState('');
   const [searchCount, setSearchCount] = useState(4);
   const [searchTargetSetId, setSearchTargetSetId] = useState(
@@ -107,12 +113,13 @@ export function ExamSearchAndGeneratorTab({
   const [searchSources, setSearchSources] = useState<Array<{ title: string; uri: string }>>([]);
   const [searchedQuestions, setSearchedQuestions] = useState<StudioQuestionItem[]>([]);
   const [selectedSearchIdx, setSelectedSearchIdx] = useState<Record<number, boolean>>({});
+  const [replaceOnSearchImport, setReplaceOnSearchImport] = useState(false);
 
-  // Create Mode state (NO Blueprint — strictly Real Year Count OR Custom O-NET 66–68 content)
+  // Create Mode state (Real Year 66-68 / Pre O-NET 69 OR Custom referencing 66-68 & Pre O-NET 69)
   const [createMode, setCreateMode] = useState<'real_year' | 'custom_66_68'>('real_year');
   const [genSubject, setGenSubject] = useState<'thai' | 'math' | 'sci' | 'eng'>('math');
-  const [realYear, setRealYear] = useState<'2568' | '2567' | '2566'>('2568');
-  const [customRefYear, setCustomRefYear] = useState<'2566-2568' | '2568' | '2567' | '2566'>('2566-2568');
+  const [realYear, setRealYear] = useState<'2569' | '2568' | '2567' | '2566'>('2568');
+  const [customRefYear, setCustomRefYear] = useState<'2566-2569' | '2569' | '2568' | '2567' | '2566'>('2566-2569');
 
   const allowedTopics = useMemo(
     () => ONET_66_68_OFFICIAL_CONTENT[genSubject],
@@ -121,9 +128,9 @@ export function ExamSearchAndGeneratorTab({
   const [genStandard, setGenStandard] = useState(
     ONET_66_68_OFFICIAL_CONTENT.math[0]?.standard || ''
   );
-  const [genType, setGenType] = useState<OnetQuestionType>('mc');
+  const [genType, setGenType] = useState<OnetQuestionType | 'mixed_practice'>('mixed_practice');
   const [genDifficulty, setGenDifficulty] = useState<'ง่าย' | 'ปานกลาง' | 'ยาก'>('ปานกลาง');
-  const [genCount, setGenCount] = useState(4);
+  const genCount = PRACTICE_EXAM_QUESTION_COUNT; // ชุดละ 20 ข้อสำหรับข้อสอบที่ครูสร้าง (โหมดฝึกฝน)
   const [genTopicHint, setGenTopicHint] = useState('');
   const [genTargetSetId, setGenTargetSetId] = useState(
     examSets.find((s) => s.id === 'SET-REAL-2568')?.id ||
@@ -136,13 +143,14 @@ export function ExamSearchAndGeneratorTab({
   const [genSourcePdf, setGenSourcePdf] = useState<{ title: string; uri: string } | null>(null);
   const [generatedQuestions, setGeneratedQuestions] = useState<StudioQuestionItem[]>([]);
   const [selectedGenIdx, setSelectedGenIdx] = useState<Record<number, boolean>>({});
+  const [replaceOnGenImport, setReplaceOnGenImport] = useState(true);
 
   const activeRealSpec = useMemo(
     () => getOnetOfficialSpecForYear(realYear, genSubject),
     [realYear, genSubject]
   );
   const activeRealPdf = useMemo(
-    () => getNietsSourcesByYear(realYear === '2566' ? '2567' : realYear, genSubject)[0],
+    () => getNietsSourcesByYear(realYear === '2567' ? '2567' : '2568', genSubject)[0],
     [realYear, genSubject]
   );
 
@@ -150,17 +158,26 @@ export function ExamSearchAndGeneratorTab({
     setGenSubject(subId);
     const firstTopic = ONET_66_68_OFFICIAL_CONTENT[subId]?.[0]?.standard || '';
     setGenStandard(firstTopic);
-    const spec = getOnetOfficialSpecForYear('2568', subId);
-    if (spec && !spec.formats.some((f) => f.type === genType) && genType !== 'dnd' && genType !== 'dropdown') {
-      setGenType('mc');
+    const spec = getOnetOfficialSpecForYear(realYear, subId);
+    if (
+      spec &&
+      genType !== 'mixed_practice' &&
+      genType !== 'dnd' &&
+      genType !== 'dropdown' &&
+      !spec.formats.some((f) => f.type === genType)
+    ) {
+      setGenType('mixed_practice');
     }
   };
 
-  const handleRealYearChange = (yr: '2568' | '2567' | '2566') => {
+  const handleRealYearChange = (yr: '2569' | '2568' | '2567' | '2566') => {
     setRealYear(yr);
-    const matchingSet = examSets.find(
-      (s) => s.id === `SET-REAL-${yr}` || (s.category === 'real_onet' && String(s.year) === yr)
-    );
+    const matchingSet =
+      yr === '2569'
+        ? examSets.find((s) => s.id === 'SET-PRE-2569' || s.category === 'pre_onet')
+        : examSets.find(
+            (s) => s.id === `SET-REAL-${yr}` || (s.category === 'real_onet' && String(s.year) === yr)
+          );
     if (matchingSet) {
       setGenTargetSetId(matchingSet.id);
     }
@@ -177,13 +194,16 @@ export function ExamSearchAndGeneratorTab({
         questions?: Array<Partial<StudioQuestionItem>>;
       };
 
+      const searchCategory =
+        searchYear === '2569' ? 'pre_onet' : searchYear === '2566-2569' ? 'all' : 'real_onet';
+
       if (engineMode === 'free') {
         const basePath = (import.meta.env.BASE_URL || '/Onet_Preparation-2026/').replace(/\/?$/, '/');
         const examJsonUrl = `${basePath}data/onet-exams.json`;
         const bank = await safeFetchJson<CuratedExamJsonItem[]>(examJsonUrl);
         data = filterAndAnalyzeExams(bank, {
           subject: searchSubject,
-          examCategory: 'real_onet',
+          examCategory: searchCategory,
           year: searchYear,
           topic: searchTopic,
           count: searchCount,
@@ -204,7 +224,7 @@ export function ExamSearchAndGeneratorTab({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             subject: searchSubject,
-            examCategory: 'real_onet',
+            examCategory: searchCategory,
             year: searchYear,
             topic: searchTopic,
             count: searchCount,
@@ -327,13 +347,19 @@ export function ExamSearchAndGeneratorTab({
   const importSelectedSearch = () => {
     const chosen = searchedQuestions.filter((_, idx) => selectedSearchIdx[idx]);
     if (chosen.length === 0) return;
-    onImportQuestions(searchTargetSetId, chosen);
+    onImportQuestions(searchTargetSetId, chosen, {
+      replaceSubject: replaceOnSearchImport,
+      subject: searchSubject,
+    });
   };
 
   const importSelectedGenerated = () => {
     const chosen = generatedQuestions.filter((_, idx) => selectedGenIdx[idx]);
     if (chosen.length === 0) return;
-    onImportQuestions(genTargetSetId, chosen);
+    onImportQuestions(genTargetSetId, chosen, {
+      replaceSubject: replaceOnGenImport,
+      subject: genSubject,
+    });
   };
 
   const renderQuestionPreviewBody = (q: StudioQuestionItem) => (
@@ -444,10 +470,10 @@ export function ExamSearchAndGeneratorTab({
         <div>
           <h2 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
             <FileCheck2 className="w-5 h-5 text-indigo-600" />
-            <span>ศูนย์ค้นหา วิเคราะห์ และสร้างข้อสอบจริง O-NET (ปีการศึกษา 2566–2568)</span>
+            <span>ศูนย์ค้นหาและสร้างข้อสอบ O-NET (ปี 2566–2568 และ Pre O-NET ปี 2569)</span>
           </h2>
           <p className="text-xs text-slate-500 mt-1">
-            อ้างอิงเฉพาะเอกสารข้อสอบจริง สทศ. ปี 2566–2568 (ยกเลิกการสร้างข้อสอบตาม Blueprint) • โหมดข้อสอบจริงล็อกจำนวนข้อตามแต่ละปี
+            อ้างอิงมาตรฐาน/ตัวชี้วัดของการสอบจริง O-NET ปี 2566, 2567, 2568 และ Pre O-NET ปี 2569 • นำเข้าแล้วอัปเดตลงชุดข้อสอบนักเรียนทันที
           </p>
         </div>
 
@@ -496,7 +522,7 @@ export function ExamSearchAndGeneratorTab({
               }`}
             >
               <Globe className="w-4 h-4" />
-              <span>ค้นหา &amp; วิเคราะห์ข้อสอบจริง (66–68)</span>
+              <span>ค้นหา &amp; วิเคราะห์ (66–68 / Pre 69)</span>
             </button>
             <button
               type="button"
@@ -508,13 +534,13 @@ export function ExamSearchAndGeneratorTab({
               }`}
             >
               <Sparkles className="w-4 h-4" />
-              <span>สร้างข้อสอบ (ข้อสอบจริง / ครูสร้างเอง)</span>
+              <span>สร้างข้อสอบ (ตามปีจริง / ครูสร้างเอง)</span>
             </button>
           </div>
         </div>
       </div>
 
-      {/* PANEL 1: SEARCH & ANALYZE REAL O-NET EXAMS ONLY (2566–2568) */}
+      {/* PANEL 1: SEARCH & ANALYZE REAL O-NET EXAMS (2566–2568 & PRE O-NET 2569) */}
       {activeTool === 'search' && (
         <div className="space-y-5">
           <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
@@ -535,21 +561,24 @@ export function ExamSearchAndGeneratorTab({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">แหล่งข้อมูลอ้างอิง</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">มาตรฐานอ้างอิง</label>
                 <div className="w-full px-3 py-2.5 rounded-xl border border-indigo-200 bg-indigo-50 text-xs font-extrabold text-indigo-800 flex items-center gap-1.5">
                   <Lock className="w-3.5 h-3.5 shrink-0" />
-                  <span>เฉพาะข้อสอบจริง O-NET (สทศ.)</span>
+                  <span>มาตรฐาน O-NET 66–68 &amp; Pre 69</span>
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">ปีการศึกษา</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">ปีการศึกษา / ประเภท</label>
                 <select
                   value={searchYear}
                   onChange={(e) => {
-                    const yr = e.target.value as '2566-2568' | '2568' | '2567' | '2566';
+                    const yr = e.target.value as '2566-2569' | '2569' | '2568' | '2567' | '2566';
                     setSearchYear(yr);
-                    if (yr !== '2566-2568') {
+                    if (yr === '2569') {
+                      const preSet = examSets.find((s) => s.id === 'SET-PRE-2569' || s.category === 'pre_onet');
+                      if (preSet) setSearchTargetSetId(preSet.id);
+                    } else if (yr !== '2566-2569') {
                       const matchedSet = examSets.find(
                         (s) => s.id === `SET-REAL-${yr}` || (s.category === 'real_onet' && String(s.year) === yr)
                       );
@@ -558,10 +587,11 @@ export function ExamSearchAndGeneratorTab({
                   }}
                   className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
                 >
-                  <option value="2566-2568">ข้อสอบจริงทั้งหมด (ปี 2566–2568)</option>
-                  <option value="2568">ปีการศึกษา 2568 (PDF สทศ. ล่าสุด)</option>
-                  <option value="2567">ปีการศึกษา 2567 (PDF สทศ.)</option>
-                  <option value="2566">ปีการศึกษา 2566</option>
+                  <option value="2566-2569">ทั้งหมด (ปี 2566–2568 + Pre O-NET 69)</option>
+                  <option value="2569">ข้อสอบ Pre O-NET ปี 2569 (อ้างอิง 66–68)</option>
+                  <option value="2568">ข้อสอบจริง ปีการศึกษา 2568 (PDF สทศ.)</option>
+                  <option value="2567">ข้อสอบจริง ปีการศึกษา 2567 (PDF สทศ.)</option>
+                  <option value="2566">ข้อสอบจริง ปีการศึกษา 2566</option>
                 </select>
               </div>
 
@@ -629,7 +659,8 @@ export function ExamSearchAndGeneratorTab({
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                   {NIETS_2568_OFFICIAL_PDF_SOURCES.map((pdf) => {
                     const isCurrent =
-                      pdf.subject === searchSubject && (searchYear === '2568' || searchYear === '2566-2568');
+                      pdf.subject === searchSubject &&
+                      (searchYear === '2568' || searchYear === '2569' || searchYear === '2566-2569');
                     return (
                       <a
                         key={pdf.fileName}
@@ -659,7 +690,8 @@ export function ExamSearchAndGeneratorTab({
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                   {NIETS_2567_OFFICIAL_PDF_SOURCES.map((pdf) => {
                     const isCurrent =
-                      pdf.subject === searchSubject && (searchYear === '2567' || searchYear === '2566-2568');
+                      pdf.subject === searchSubject &&
+                      (searchYear === '2567' || searchYear === '2566-2569');
                     return (
                       <a
                         key={pdf.fileName}
@@ -767,6 +799,15 @@ export function ExamSearchAndGeneratorTab({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-50 px-2.5 py-2 rounded-xl border border-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={replaceOnSearchImport}
+                      onChange={(e) => setReplaceOnSearchImport(e.target.checked)}
+                      className="rounded border-slate-300 text-indigo-600"
+                    />
+                    <span>แทนที่วิชานี้ในชุดที่เลือก</span>
+                  </label>
                   <select
                     value={searchTargetSetId}
                     onChange={(e) => setSearchTargetSetId(e.target.value)}
@@ -785,7 +826,7 @@ export function ExamSearchAndGeneratorTab({
                   >
                     <Plus className="w-4 h-4" />
                     <span>
-                      นำเข้าคลัง ({Object.values(selectedSearchIdx).filter(Boolean).length} ข้อ)
+                      อัปเดตลงชุดสอบ ({Object.values(selectedSearchIdx).filter(Boolean).length} ข้อ)
                     </span>
                   </button>
                 </div>
@@ -848,6 +889,7 @@ export function ExamSearchAndGeneratorTab({
               onClick={() => {
                 setCreateMode('real_year');
                 setGenError(null);
+                handleRealYearChange(realYear);
               }}
               className={`p-4 rounded-2xl border-2 text-left transition-all ${
                 createMode === 'real_year'
@@ -857,12 +899,12 @@ export function ExamSearchAndGeneratorTab({
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-extrabold text-sm text-slate-900">
-                  1. โหมดข้อสอบจริง (ยึดจำนวนข้อตามข้อสอบจริงแต่ละปี)
+                  1. โหมดข้อสอบจริง (ปี 66–68) และ Pre O-NET ปี 69
                 </span>
                 <Lock className="w-4 h-4 text-indigo-600 shrink-0" />
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                สร้างข้อสอบทั้งชุดโดยล็อกจำนวนข้อและรูปแบบให้ตรงกับข้อสอบจริง สทศ. ปี 2566, 2567 หรือ 2568 เท่านั้น
+                สร้างข้อสอบครบชุดโดยยึดจำนวนข้อและรูปแบบตามข้อสอบจริงปี 2566, 2567, 2568 หรือ Pre O-NET ปี 2569 (อ้างอิงมาตรฐาน 66–68)
               </p>
             </button>
 
@@ -871,6 +913,12 @@ export function ExamSearchAndGeneratorTab({
               onClick={() => {
                 setCreateMode('custom_66_68');
                 setGenError(null);
+                const practiceSet = examSets.find(
+                  (s) => s.id === 'SET-TEACHER-PRACTICE' || s.category === 'practice'
+                );
+                if (practiceSet) {
+                  setGenTargetSetId(practiceSet.id);
+                }
               }}
               className={`p-4 rounded-2xl border-2 text-left transition-all ${
                 createMode === 'custom_66_68'
@@ -880,12 +928,12 @@ export function ExamSearchAndGeneratorTab({
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-extrabold text-sm text-slate-900">
-                  2. โหมดครูเลือกสร้างเอง (เนื้อหา O-NET ปี 66–68 เท่านั้น)
+                  2. โหมดครูสร้างชุดฝึกฝน (ชุดละ {PRACTICE_EXAM_QUESTION_COUNT} ข้อ • ไม่ใช่ข้อสอบจริง)
                 </span>
                 <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                เลือกเรื่อง ตัวชี้วัด และรูปแบบข้อสอบได้เอง ภายในขอบเขตเนื้อหาข้อสอบจริง O-NET ปี 2566–2568
+                ตั้งค่าสร้างชุดละ {PRACTICE_EXAM_QUESTION_COUNT} ข้ออัตโนมัติ (ปรนัย, Drag &amp; Drop, Dropdown) เพื่อให้นักเรียนเข้าทำในโหมดฝึกฝน {PRACTICE_EXAM_DURATION_MINUTES} นาที
               </p>
             </button>
           </div>
@@ -896,16 +944,19 @@ export function ExamSearchAndGeneratorTab({
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                      ปีการศึกษาข้อสอบจริง
+                      ปีการศึกษาข้อสอบจริง / Pre O-NET
                     </label>
                     <select
                       value={realYear}
-                      onChange={(e) => handleRealYearChange(e.target.value as '2568' | '2567' | '2566')}
+                      onChange={(e) =>
+                        handleRealYearChange(e.target.value as '2569' | '2568' | '2567' | '2566')
+                      }
                       className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
                     >
-                      <option value="2568">ปีการศึกษา 2568 (สทศ. ล่าสุด)</option>
-                      <option value="2567">ปีการศึกษา 2567 (สทศ.)</option>
-                      <option value="2566">ปีการศึกษา 2566 (สทศ.)</option>
+                      <option value="2569">ข้อสอบ Pre O-NET ปี 2569 (อ้างอิงมาตรฐาน 66–68)</option>
+                      <option value="2568">ข้อสอบจริง ปีการศึกษา 2568 (สทศ.)</option>
+                      <option value="2567">ข้อสอบจริง ปีการศึกษา 2567 (สทศ.)</option>
+                      <option value="2566">ข้อสอบจริง ปีการศึกษา 2566 (สทศ.)</option>
                     </select>
                   </div>
 
@@ -928,10 +979,10 @@ export function ExamSearchAndGeneratorTab({
 
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                      จำนวนข้อ (ล็อกตามข้อสอบจริงปี {realYear})
+                      จำนวนข้อ (ล็อกตามโครงสร้าง{realYear === '2569' ? ' Pre O-NET 69' : `ปี ${realYear}`})
                     </label>
                     <div className="w-full px-3 py-2.5 rounded-xl border border-indigo-200 bg-indigo-50 text-sm font-extrabold text-indigo-900 flex items-center justify-between">
-                      <span>{activeRealSpec?.totalQuestions || 0} ข้อ (ยึดตามปี {realYear})</span>
+                      <span>{activeRealSpec?.totalQuestions || 0} ข้อ • 60 นาที</span>
                       <Lock className="w-4 h-4 text-indigo-600 shrink-0" />
                     </div>
                   </div>
@@ -941,7 +992,9 @@ export function ExamSearchAndGeneratorTab({
                   <div className="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="font-extrabold text-indigo-900">
-                        โครงสร้างข้อสอบจริง O-NET ปี {realYear} — วิชา{activeRealSpec.subjectName}
+                        {realYear === '2569'
+                          ? `โครงสร้าง Pre O-NET ปี 2569 (อ้างอิงมาตรฐาน 66–68) — วิชา${activeRealSpec.subjectName}`
+                          : `โครงสร้างข้อสอบจริง O-NET ปี ${realYear} — วิชา${activeRealSpec.subjectName}`}
                       </span>
                       {activeRealPdf && (
                         <a
@@ -950,7 +1003,7 @@ export function ExamSearchAndGeneratorTab({
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-700 font-bold hover:bg-indigo-600 hover:text-white transition-colors"
                         >
-                          <span>เปิด PDF ต้นฉบับ ({activeRealPdf.fileName})</span>
+                          <span>เปิด PDF สทศ. อ้างอิง ({activeRealPdf.fileName})</span>
                           <ExternalLink className="w-3.5 h-3.5" />
                         </a>
                       )}
@@ -992,13 +1045,13 @@ export function ExamSearchAndGeneratorTab({
                     {isGenerating ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>กำลังสร้างชุดข้อสอบจริง...</span>
+                        <span>กำลังสร้างชุดข้อสอบ...</span>
                       </>
                     ) : (
                       <>
                         <FileCheck2 className="w-4 h-4" />
                         <span>
-                          สร้างชุดข้อสอบจริงปี {realYear} ({activeRealSpec?.totalQuestions || 0} ข้อ)
+                          สร้างชุด{realYear === '2569' ? ' Pre O-NET ปี 69' : `ข้อสอบจริงปี ${realYear}`} ({activeRealSpec?.totalQuestions || 0} ข้อ)
                         </span>
                       </>
                     )}
@@ -1046,17 +1099,18 @@ export function ExamSearchAndGeneratorTab({
                     <label className="block text-xs font-bold text-slate-700 mb-1.5">รูปแบบข้อสอบ</label>
                     <select
                       value={genType}
-                      onChange={(e) => setGenType(e.target.value as OnetQuestionType)}
+                      onChange={(e) => setGenType(e.target.value as OnetQuestionType | 'mixed_practice')}
                       className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
                     >
+                      <option value="mixed_practice">ผสมผสานหลายรูปแบบ (ปรนัย + DnD + Dropdown)</option>
                       <option value="mc">ปรนัย 4 ตัวเลือก 1 คำตอบ</option>
+                      <option value="dnd">ลากวางจับคู่ (Drag &amp; Drop)</option>
+                      <option value="dropdown">เลือกเติมคำ (Dropdown)</option>
                       <option value="numeric">ระบายคำตอบที่เป็นตัวเลข (คณิต)</option>
                       <option value="true_false">ถูก-ผิด (คณิต)</option>
                       <option value="ordering">เรียงลำดับ (วิทย์ / อังกฤษ)</option>
                       <option value="complex_mc">ปรนัยเลือกตอบเชิงซ้อน (วิทย์/ไทย)</option>
                       <option value="subjective_essay">อัตนัย 2 ข้อย่อย 30 คะแนน (ไทย)</option>
-                      <option value="dnd">ลากวางจับคู่ (Drag &amp; Drop)</option>
-                      <option value="dropdown">เลือกเติมคำ (Dropdown)</option>
                     </select>
                   </div>
                 </div>
@@ -1064,16 +1118,17 @@ export function ExamSearchAndGeneratorTab({
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 items-end">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                      ปีเนื้อหาอ้างอิง (66–68)
+                      ปีเนื้อหาอ้างอิง (66–68 / Pre 69)
                     </label>
                     <select
                       value={customRefYear}
                       onChange={(e) =>
-                        setCustomRefYear(e.target.value as '2566-2568' | '2568' | '2567' | '2566')
+                        setCustomRefYear(e.target.value as '2566-2569' | '2569' | '2568' | '2567' | '2566')
                       }
                       className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
                     >
-                      <option value="2566-2568">รวมปี 2566–2568</option>
+                      <option value="2566-2569">รวมมาตรฐาน 66–68 + Pre 69</option>
+                      <option value="2569">Pre O-NET ปี 2569 (อ้างอิง 66–68)</option>
                       <option value="2568">เฉพาะปี 2568</option>
                       <option value="2567">เฉพาะปี 2567</option>
                       <option value="2566">เฉพาะปี 2566</option>
@@ -1094,20 +1149,13 @@ export function ExamSearchAndGeneratorTab({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1.5">จำนวนข้อที่สร้าง</label>
-                    <select
-                      value={genCount}
-                      onChange={(e) => setGenCount(Number(e.target.value))}
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
-                    >
-                      <option value={1}>1 ข้อ</option>
-                      <option value={2}>2 ข้อ</option>
-                      <option value={3}>3 ข้อ</option>
-                      <option value={4}>4 ข้อ</option>
-                      <option value={6}>6 ข้อ</option>
-                      <option value={8}>8 ข้อ</option>
-                      <option value={10}>10 ข้อ</option>
-                    </select>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                      จำนวนข้อที่สร้าง (ชุดฝึกฝนครู)
+                    </label>
+                    <div className="w-full px-3 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50 text-sm font-extrabold text-emerald-900 flex items-center justify-between">
+                      <span>ชุดละ {PRACTICE_EXAM_QUESTION_COUNT} ข้อ • {PRACTICE_EXAM_DURATION_MINUTES} นาที</span>
+                      <Lock className="w-4 h-4 text-emerald-600 shrink-0" />
+                    </div>
                   </div>
 
                   <div className="flex gap-2">
@@ -1129,7 +1177,7 @@ export function ExamSearchAndGeneratorTab({
                       ) : (
                         <Sparkles className="w-4 h-4" />
                       )}
-                      <span>สร้างข้อสอบ</span>
+                      <span>สร้าง {PRACTICE_EXAM_QUESTION_COUNT} ข้อ</span>
                     </button>
                   </div>
                 </div>
@@ -1182,12 +1230,25 @@ export function ExamSearchAndGeneratorTab({
               <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
                 <div>
                   <h3 className="font-extrabold text-slate-900 text-base">
-                    ข้อสอบที่สร้างจากคลัง O-NET ปี 66–68 ({generatedQuestions.length} ข้อ)
+                    ข้อสอบที่สร้างตามมาตรฐาน O-NET 66–68 / Pre O-NET 69 ({generatedQuestions.length} ข้อ)
                   </h3>
-                  <p className="text-xs text-slate-500">ตรวจสอบความถูกต้องก่อนบันทึกลงชุดข้อสอบ</p>
+                  <p className="text-xs text-slate-500">ตรวจสอบและอัปเดตลงชุดข้อสอบเพื่อให้นักเรียนเข้าทำสอบได้ทันที</p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-50 px-2.5 py-2 rounded-xl border border-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={replaceOnGenImport}
+                      onChange={(e) => setReplaceOnGenImport(e.target.checked)}
+                      className="rounded border-slate-300 text-indigo-600"
+                    />
+                    <span>
+                      {createMode === 'real_year'
+                        ? 'อัปเดต/แทนที่ข้อสอบวิชานี้ตามจำนวนจริง'
+                        : 'อัปเดต/แทนที่ชุดฝึกฝนวิชานี้ (20 ข้อ)'}
+                    </span>
+                  </label>
                   <select
                     value={genTargetSetId}
                     onChange={(e) => setGenTargetSetId(e.target.value)}
@@ -1206,7 +1267,7 @@ export function ExamSearchAndGeneratorTab({
                   >
                     <Plus className="w-4 h-4" />
                     <span>
-                      บันทึกลงคลัง ({Object.values(selectedGenIdx).filter(Boolean).length} ข้อ)
+                      อัปเดตลงชุดสอบ ({Object.values(selectedGenIdx).filter(Boolean).length} ข้อ)
                     </span>
                   </button>
                 </div>

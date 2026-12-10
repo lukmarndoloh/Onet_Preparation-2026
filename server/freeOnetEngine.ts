@@ -5,6 +5,7 @@ import {
   getNietsSourcesByYear,
   getOnetOfficialSpecForYear,
   ONET_66_68_OFFICIAL_CONTENT,
+  PRACTICE_EXAM_QUESTION_COUNT,
   type OnetQuestionType,
 } from '../src/utils/onet2568Spec.ts';
 
@@ -50,8 +51,8 @@ export interface FreeStudioQuestion {
 }
 
 interface CuratedExamEntry extends FreeMcQuestion {
-  category: 'real_onet';
-  year: '2566' | '2567' | '2568';
+  category: 'real_onet' | 'pre_onet';
+  year: '2566' | '2567' | '2568' | '2569';
   keywords: string[];
 }
 
@@ -389,6 +390,69 @@ const CURATED_EXAM_BANK: CuratedExamEntry[] = [
     correctAnswer: 1,
     explanation: 'If-Clause Type 1 (เงื่อนไขที่เป็นไปได้ในอนาคต): If + Present Simple (it rains), S + will + V.inf',
   },
+  // ---------- PRE O-NET 2569 (อ้างอิงมาตรฐาน 2566–2568) ----------
+  {
+    subject: 'math',
+    category: 'pre_onet',
+    year: '2569',
+    sourceLabel: 'แนวข้อสอบ Pre O-NET ปี 2569 (อ้างอิงมาตรฐาน O-NET 66–68)',
+    standard: 'ค 1.2 ม.3/1-2 (พหุนามและฟังก์ชันกำลังสอง)',
+    difficultyTarget: 'ปานกลาง',
+    keywords: ['Pre O-NET 2569', 'พหุนาม', 'ฟังก์ชันกำลังสอง', 'จุดยอด'],
+    question: 'กราฟของฟังก์ชันกำลังสอง y = -(x + 2)² + 9 มีจุดยอดอยู่ที่พิกัดใด และให้ค่าสูงสุดหรือต่ำสุดเท่าใด',
+    options: [
+      'จุดยอด (-2, 9) ค่าสูงสุดคือ 9',
+      'จุดยอด (2, 9) ค่าสูงสุดคือ 9',
+      'จุดยอด (-2, 9) ค่าต่ำสุดคือ 9',
+      'จุดยอด (2, -9) ค่าต่ำสุดคือ -9',
+    ],
+    correctAnswer: 0,
+    explanation: 'จาก y = a(x - h)² + k ได้ a = -1 < 0 (กราฟคว่ำ มีค่าสูงสุด) และจุดยอด (-2, 9) ค่าสูงสุดคือ 9',
+  },
+  {
+    subject: 'sci',
+    category: 'pre_onet',
+    year: '2569',
+    sourceLabel: 'แนวข้อสอบ Pre O-NET ปี 2569 (อ้างอิงมาตรฐาน O-NET 66–68)',
+    standard: 'ว 2.3 ม.3/8,15 (ไฟฟ้า คลื่น แสง และเลนส์)',
+    difficultyTarget: 'ปานกลาง',
+    keywords: ['Pre O-NET 2569', 'ไฟฟ้า', 'กำลังไฟฟ้า', 'กฎของโอห์ม'],
+    question: 'หม้อหุงข้าวขนาด 1,200 วัตต์ เสียบใช้งานวันละ 30 นาที เป็นเวลา 30 วัน หากค่าไฟฟ้าหน่วยละ 4 บาท ต้องจ่ายค่าไฟฟ้าเดือนละกี่บาท',
+    options: ['48 บาท', '72 บาท', '96 บาท', '144 บาท'],
+    correctAnswer: 1,
+    explanation: 'เวลาใช้งานรวม = (30/60) × 30 = 15 ชั่วโมง; หน่วยไฟฟ้า = (1,200 × 15) / 1,000 = 18 หน่วย; ค่าไฟ = 18 × 4 = 72 บาท',
+  },
+  {
+    subject: 'thai',
+    category: 'pre_onet',
+    year: '2569',
+    sourceLabel: 'แนวข้อสอบ Pre O-NET ปี 2569 (อ้างอิงมาตรฐาน O-NET 66–68)',
+    standard: 'ท 4.1 ม.3/1,3,4 (คำยืม สมาสสนธิ ระดับภาษา)',
+    difficultyTarget: 'ปานกลาง',
+    keywords: ['Pre O-NET 2569', 'คำสมาส', 'คำสนธิ', 'ระดับภาษา'],
+    question: 'คำในข้อใดมีทั้งคำสมาสแบบไม่มีสนธิ และคำสมาสที่มีสนธิอยู่ด้วยกัน',
+    options: [
+      'ภูมิศาสตร์ และ มโหฬาร',
+      'ผลไม้ และ ราชวัง',
+      'แม่น้ำ และ ลูกเสือ',
+      'ก๋วยเตี๋ยว และ ซาลาเปา',
+    ],
+    correctAnswer: 0,
+    explanation: 'ภูมิศาสตร์ (ภูมิ + ศาสตร์) เป็นคำสมาสไม่มีสนธิ ส่วน มโหฬาร (มหา + โอฬาร) เป็นคำสมาสมีสระสนธิ',
+  },
+  {
+    subject: 'eng',
+    category: 'pre_onet',
+    year: '2569',
+    sourceLabel: 'แนวข้อสอบ Pre O-NET ปี 2569 (อ้างอิงมาตรฐาน O-NET 66–68)',
+    standard: 'ต 1.3 / ต 2.2 ม.3/1 (Grammar, Tenses & Vocabulary)',
+    difficultyTarget: 'ปานกลาง',
+    keywords: ['Pre O-NET 2569', 'If-Clause', 'Grammar'],
+    question: 'If the school library ______ earlier on Saturdays, more Grade 9 students would visit to prepare for O-NET.',
+    options: ['opens', 'opened', 'will open', 'has opened'],
+    correctAnswer: 1,
+    explanation: 'ประโยคหลักใช้ "would visit" จึงเป็น If-Clause Type 2 (If + Past Simple V.2) ใช้ "opened"',
+  },
 ];
 
 export function freeSearchOnetExams(params: {
@@ -406,25 +470,47 @@ export function freeSearchOnetExams(params: {
   const subjectLabel = SUBJECT_NAMES[params.subject] || 'คณิตศาสตร์';
   const topicClean = params.topic.trim().toLowerCase();
   const effectiveYear =
-    params.year === '2567' || params.year === '2568' || params.year === '2566'
+    params.year === '2566' ||
+    params.year === '2567' ||
+    params.year === '2568' ||
+    params.year === '2569'
       ? params.year
-      : '2566-2568';
+      : '2566-2569';
+  const effectiveCategory =
+    params.examCategory === 'real_onet' || params.examCategory === 'pre_onet'
+      ? params.examCategory
+      : effectiveYear === '2569'
+      ? 'pre_onet'
+      : 'all';
 
-  const pool: Array<CuratedExamEntry & Partial<FreeStudioQuestion>> = CURATED_EXAM_BANK.map((b) => ({
+  const pool: Array<CuratedExamEntry & Partial<FreeStudioQuestion>> = CURATED_EXAM_BANK.filter((b) => {
+    if (effectiveCategory === 'real_onet') return b.category === 'real_onet';
+    if (effectiveCategory === 'pre_onet') return b.category === 'pre_onet';
+    return true;
+  }).map((b) => ({
     ...b,
     type: 'mc' as OnetQuestionType,
   }));
 
-  const enrichYears: Array<'2568' | '2567'> =
-    effectiveYear === '2567'
-      ? ['2567']
-      : effectiveYear === '2568'
-      ? ['2568']
-      : ['2568', '2567'];
+  const enrichCandidates: Array<{
+    year: '2569' | '2568' | '2567';
+    setId: string;
+    category: 'real_onet' | 'pre_onet';
+  }> = [
+    { year: '2569', setId: 'SET-PRE-2569', category: 'pre_onet' },
+    { year: '2568', setId: 'SET-REAL-2568', category: 'real_onet' },
+    { year: '2567', setId: 'SET-REAL-2567', category: 'real_onet' },
+  ];
 
-  for (const yr of enrichYears) {
-    const pdfRef = getNietsSourcesByYear(yr, params.subject)[0];
-    const officialPool = buildMissingOnetQuestionsForYear([], `SET-REAL-${yr}`, yr, [
+  const enrichYears = enrichCandidates.filter((entry) => {
+    if (effectiveCategory !== 'all' && entry.category !== effectiveCategory) return false;
+    if (effectiveYear === '2566-2569') return true;
+    return entry.year === effectiveYear;
+  });
+
+  for (const { year: yr, setId, category } of enrichYears) {
+    const pdfRef = getNietsSourcesByYear(yr === '2567' ? '2567' : '2568', params.subject)[0];
+    const officialPool = buildMissingOnetQuestionsForYear([], setId, yr, [
       params.subject as 'thai' | 'math' | 'sci' | 'eng',
     ]).sort((a, b) => (a.type !== 'mc' ? 0 : 1) - (b.type !== 'mc' ? 0 : 1));
 
@@ -432,9 +518,12 @@ export function freeSearchOnetExams(params: {
       if (!pool.some((p) => p.question === oq.question && p.year === yr)) {
         pool.push({
           subject: oq.subject,
-          category: 'real_onet',
+          category,
           year: yr,
-          sourceLabel: `ข้อสอบจริง O-NET ${yr} (${pdfRef?.fileName || 'สทศ.'})`,
+          sourceLabel:
+            yr === '2569'
+              ? 'แนวข้อสอบ Pre O-NET ปี 2569 (อ้างอิงมาตรฐาน 66–68)'
+              : `ข้อสอบจริง O-NET ${yr} (${pdfRef?.fileName || 'สทศ.'})`,
           standard: oq.standard,
           difficultyTarget: oq.difficultyTarget || 'ปานกลาง',
           keywords: [oq.standard, oq.type, yr],
@@ -445,6 +534,9 @@ export function freeSearchOnetExams(params: {
           explanation: oq.explanation,
           ...(oq.itemNumber ? { itemNumber: oq.itemNumber } : {}),
           ...(oq.maxScore ? { maxScore: oq.maxScore } : {}),
+          ...(oq.pairs ? { pairs: oq.pairs } : {}),
+          ...(oq.template ? { template: oq.template } : {}),
+          ...(oq.blanks ? { blanks: oq.blanks } : {}),
           ...(oq.numericAnswer !== undefined
             ? { numericAnswer: oq.numericAnswer, numericTolerance: oq.numericTolerance ?? 0 }
             : {}),
@@ -459,7 +551,7 @@ export function freeSearchOnetExams(params: {
 
   let matched = pool.filter((item) => {
     if (item.subject !== params.subject) return false;
-    if (effectiveYear !== '2566-2568' && item.year !== effectiveYear) return false;
+    if (effectiveYear !== '2566-2569' && item.year !== effectiveYear) return false;
     return true;
   });
 
@@ -497,32 +589,43 @@ export function freeSearchOnetExams(params: {
     .sort((a, b) => b[1] - a[1])
     .map(([std]) => std);
 
-  const specYear = effectiveYear === '2567' ? '2567' : effectiveYear === '2566' ? '2566' : '2568';
+  const specYear =
+    effectiveYear === '2569'
+      ? '2569'
+      : effectiveYear === '2567'
+      ? '2567'
+      : effectiveYear === '2566'
+      ? '2566'
+      : '2568';
   const officialSpec = getOnetOfficialSpecForYear(specYear, params.subject);
   const orderedNiets = getNietsSourcesByYear(
-    effectiveYear === '2566-2568' ? 'all' : specYear,
+    effectiveYear === '2566-2569' || effectiveYear === '2569' ? 'all' : specYear,
     params.subject
   );
   const primaryNiets = orderedNiets[0];
 
   const yearDesc =
-    effectiveYear === '2566-2568'
-      ? 'เฉพาะข้อสอบจริง O-NET สทศ. ปีการศึกษา 2566–2568'
+    effectiveYear === '2566-2569'
+      ? 'ข้อสอบจริง O-NET สทศ. ปีการศึกษา 2566–2568 และ Pre O-NET ปี 2569'
+      : effectiveYear === '2569'
+      ? 'แนวข้อสอบ Pre O-NET ปีการศึกษา 2569 (อ้างอิงมาตรฐาน 66–68)'
       : `เฉพาะข้อสอบจริง O-NET สทศ. ปีการศึกษา ${effectiveYear}`;
 
   const analysisSummary =
-    `การวิเคราะห์ข้อสอบจริง O-NET ระดับชั้น ม.3 วิชา${subjectLabel} (${yearDesc}) อ้างอิงฉบับจริงจาก สทศ. (${primaryNiets?.fileName || 'สทศ.'}) ` +
+    `การวิเคราะห์ข้อสอบ O-NET ระดับชั้น ม.3 วิชา${subjectLabel} (${yearDesc}) อ้างอิงมาตรฐาน/ตัวชี้วัดฉบับจริงจาก สทศ. (${primaryNiets?.fileName || 'สทศ.'}) ` +
     `พบข้อสอบตรงเงื่อนไข ${selected.length} ข้อ${params.topic ? ` โดยเน้นหัวข้อ "${params.topic}"` : ''} ` +
-    `โครงสร้างปี ${specYear} วิชา${subjectLabel}: ${officialSpec?.summaryText || ''} ` +
+    `โครงสร้าง${effectiveYear === '2569' ? ' Pre O-NET 2569' : `ปี ${specYear}`} วิชา${subjectLabel}: ${officialSpec?.summaryText || ''} ` +
     `ตัวชี้วัดสำคัญที่พบบ่อยคือ ${topStandards.slice(0, 2).join(' และ ')} สามารถเปิดดูต้นฉบับ PDF จาก สทศ. ปี 67–68 ด้านขวามือได้ทันที`;
 
   const spec67 = getOnetOfficialSpecForYear('2567', params.subject);
   const spec68 = getOnetOfficialSpecForYear('2568', params.subject);
+  const spec69 = getOnetOfficialSpecForYear('2569', params.subject);
 
   const blueprintTrends = [
+    `Pre O-NET ปี 2569 (อ้างอิงมาตรฐาน 66–68): ${spec69?.summaryText || ''}`,
     `ปี 2568 (${getNietsSourcesByYear('2568', params.subject)[0]?.fileName}): ${spec68?.summaryText || ''}`,
     `ปี 2567 (${getNietsSourcesByYear('2567', params.subject)[0]?.fileName}): ${spec67?.summaryText || ''}`,
-    `ตัวชี้วัดที่ออกสอบจริงต่อเนื่อง (2566–2568): ${topStandards[0] || ONET_66_68_OFFICIAL_CONTENT[params.subject as 'thai' | 'math' | 'sci' | 'eng']?.[0]?.standard || ''}`,
+    `ตัวชี้วัดที่ออกสอบต่อเนื่อง (2566–2568 และ Pre O-NET 69): ${topStandards[0] || ONET_66_68_OFFICIAL_CONTENT[params.subject as 'thai' | 'math' | 'sci' | 'eng']?.[0]?.standard || ''}`,
   ];
 
   const sources = [
@@ -1069,9 +1172,9 @@ function genDropdownQuestion(subject: string, standard: string, difficulty: stri
 export function freeGenerateOnetQuestions(params: {
   createMode?: 'real_year' | 'custom_66_68';
   subject: string;
-  year?: '2566' | '2567' | '2568';
+  year?: '2566' | '2567' | '2568' | '2569';
   standard?: string;
-  questionType?: OnetQuestionType;
+  questionType?: OnetQuestionType | 'mixed_practice';
   difficulty?: string;
   count?: number;
   topicHint?: string;
@@ -1089,25 +1192,34 @@ export function freeGenerateOnetQuestions(params: {
   const subjectLabel = SUBJECT_NAMES[normSub] || 'คณิตศาสตร์';
   const difficulty = params.difficulty || 'ปานกลาง';
 
-  // โหมด 1: สร้างข้อสอบโหมด "ข้อสอบจริง" — ยึดจำนวนข้อและรูปแบบตามข้อสอบจริงของแต่ละปีเท่านั้น
+  // โหมด 1: สร้างข้อสอบโหมด "ข้อสอบจริง ปี 66–68 / Pre O-NET ปี 69" — ยึดจำนวนข้อตามข้อสอบจริงของแต่ละปี
   if (params.createMode === 'real_year') {
-    const year: '2566' | '2567' | '2568' =
-      params.year === '2567' || params.year === '2566' ? params.year : '2568';
+    const year: '2566' | '2567' | '2568' | '2569' =
+      params.year === '2569' || params.year === '2567' || params.year === '2566'
+        ? params.year
+        : '2568';
+    const targetSetId = year === '2569' ? 'SET-PRE-2569' : `SET-REAL-${year}`;
     const spec = getOnetOfficialSpecForYear(year, normSub);
-    const pdfRef = getNietsSourcesByYear(year === '2566' ? '2567' : year, normSub)[0];
-    const built = buildMissingOnetQuestionsForYear([], `SET-REAL-${year}`, year, [normSub]);
+    const pdfRef = getNietsSourcesByYear(year === '2567' ? '2567' : '2568', normSub)[0];
+    const built = buildMissingOnetQuestionsForYear([], targetSetId, year, [normSub]);
 
     const questions: FreeStudioQuestion[] = built.map((q) => ({
       subject: q.subject,
       type: q.type as OnetQuestionType,
       standard: q.standard,
       difficultyTarget: difficulty,
-      sourceLabel: `ข้อสอบจริง O-NET ${year} (${pdfRef?.fileName || 'สทศ.'})`,
+      sourceLabel:
+        year === '2569'
+          ? 'ข้อสอบ Pre O-NET ปี 2569 (อ้างอิงมาตรฐาน O-NET 66–68)'
+          : `ข้อสอบจริง O-NET ${year} (${pdfRef?.fileName || 'สทศ.'})`,
       itemNumber: q.itemNumber,
       maxScore: q.maxScore,
       question: q.question,
       options: q.options,
       correctAnswer: q.correctAnswer,
+      pairs: q.pairs,
+      template: q.template,
+      blanks: q.blanks,
       numericAnswer: q.numericAnswer,
       numericTolerance: q.numericTolerance,
       trueFalseItems: q.trueFalseItems,
@@ -1117,53 +1229,76 @@ export function freeGenerateOnetQuestions(params: {
       explanation: q.explanation,
     }));
 
+    const labelPrefix =
+      year === '2569'
+        ? 'ข้อสอบ Pre O-NET ปีการศึกษา 2569 (อ้างอิงมาตรฐาน 66–68)'
+        : `ข้อสอบจริง ปีการศึกษา ${year}`;
+
     return {
-      blueprintNote: `สร้างข้อสอบโหมดข้อสอบจริง ปีการศึกษา ${year} วิชา${subjectLabel} จำนวน ${questions.length} ข้อ (ยึดตามจำนวนข้อและรูปแบบจริงของปี ${year}: ${spec?.summaryText || ''})`,
+      blueprintNote: `สร้างชุด${labelPrefix} วิชา${subjectLabel} จำนวน ${questions.length} ข้อ (ยึดตามจำนวนข้อและรูปแบบจริง: ${spec?.summaryText || ''})`,
       sourcePdf: pdfRef ? { title: pdfRef.title, uri: pdfRef.uri } : undefined,
       questions,
     };
   }
 
-  // โหมด 2: ครูเลือกสร้างเอง — จำกัดเฉพาะเนื้อหาข้อสอบ O-NET ปี 2566–2568 เท่านั้น
+  // โหมด 2: ครูเลือกสร้างเอง (ไม่ใช่ข้อสอบ O-NET จริง) — ตั้งค่าสร้างชุดละ 20 ข้อสำหรับโหมดฝึกฝนนักเรียน
   const allowedList = ONET_66_68_OFFICIAL_CONTENT[normSub];
   const matchedTopic =
     allowedList.find((c) => c.standard === params.standard) || allowedList[0];
   const safeStandard = matchedTopic.standard;
   const effectiveHint = (params.topicHint || matchedTopic.topic).trim();
   const refYear =
-    params.referenceYear === '2566' || params.referenceYear === '2567' || params.referenceYear === '2568'
+    params.referenceYear === '2566' ||
+    params.referenceYear === '2567' ||
+    params.referenceYear === '2568' ||
+    params.referenceYear === '2569'
       ? params.referenceYear
-      : '2566-2568';
+      : '2566-2569';
   const pdfRef = getNietsSourcesByYear(refYear === '2567' ? '2567' : '2568', normSub)[0];
-  const qType: OnetQuestionType = params.questionType || 'mc';
-  const count = Math.min(20, Math.max(1, Math.round(params.count || 4)));
+  const requestedType = params.questionType || 'mixed_practice';
+  const count = PRACTICE_EXAM_QUESTION_COUNT;
 
   const questions: FreeStudioQuestion[] = [];
   for (let i = 0; i < count; i++) {
+    const slotType: OnetQuestionType =
+      requestedType === 'mixed_practice'
+        ? i < 14
+          ? 'mc'
+          : i < 17
+          ? 'dnd'
+          : 'dropdown'
+        : requestedType;
+    const slotStandard =
+      requestedType === 'mixed_practice' && i >= 6
+        ? allowedList[i % allowedList.length].standard
+        : safeStandard;
+
     let qItem: FreeStudioQuestion;
-    if (qType === 'dnd') {
-      qItem = genDndQuestion(normSub, safeStandard, difficulty, i);
-    } else if (qType === 'dropdown') {
-      qItem = genDropdownQuestion(normSub, safeStandard, difficulty, i);
+    if (slotType === 'dnd') {
+      qItem = genDndQuestion(normSub, slotStandard, difficulty, i);
+    } else if (slotType === 'dropdown') {
+      qItem = genDropdownQuestion(normSub, slotStandard, difficulty, i);
     } else if (
-      qType === 'numeric' ||
-      qType === 'true_false' ||
-      qType === 'ordering' ||
-      qType === 'complex_mc' ||
-      qType === 'subjective_essay'
+      slotType === 'numeric' ||
+      slotType === 'true_false' ||
+      slotType === 'ordering' ||
+      slotType === 'complex_mc' ||
+      slotType === 'subjective_essay'
     ) {
-      const targetSub = qType === 'subjective_essay' ? 'thai' : normSub;
+      const targetSub = slotType === 'subjective_essay' ? 'thai' : normSub;
+      const starterSetId =
+        refYear === '2569' ? 'SET-PRE-2569' : `SET-REAL-${refYear === '2567' ? '2567' : '2568'}`;
       const starter = createStarterQuestionForFormat(
-        `SET-REAL-${refYear === '2567' ? '2567' : '2568'}`,
+        starterSetId,
         targetSub,
-        qType,
+        slotType,
         i,
         i
       );
       qItem = {
         subject: normSub,
-        type: qType,
-        standard: safeStandard,
+        type: slotType,
+        standard: slotStandard,
         difficultyTarget: difficulty,
         itemNumber: starter.itemNumber,
         maxScore: starter.maxScore,
@@ -1177,23 +1312,26 @@ export function freeGenerateOnetQuestions(params: {
         explanation: starter.explanation,
       };
     } else if (normSub === 'math') {
-      qItem = genMathMc(safeStandard, difficulty, params.topicHint || '');
+      qItem = genMathMc(slotStandard, difficulty, params.topicHint || '');
     } else if (normSub === 'sci') {
-      qItem = genSciMc(safeStandard, difficulty, params.topicHint || '');
+      qItem = genSciMc(slotStandard, difficulty, params.topicHint || '');
     } else {
-      qItem = genThaiOrEngMc(normSub, safeStandard, difficulty, params.topicHint || '', i);
+      qItem = genThaiOrEngMc(normSub, slotStandard, difficulty, params.topicHint || '', i);
     }
 
     questions.push({
       ...qItem,
-      sourceLabel: `ครูสร้างจากเนื้อหา O-NET ปี ${refYear} (${pdfRef?.fileName || 'สทศ.'})`,
+      sourceLabel:
+        refYear === '2569'
+          ? 'ชุดฝึกฝน 20 ข้อ (ครูสร้างอ้างอิงมาตรฐาน 66–68 / Pre 69)'
+          : `ชุดฝึกฝน 20 ข้อ (ครูสร้างจากมาตรฐาน O-NET ปี ${refYear})`,
     });
   }
 
   return {
     blueprintNote:
-      `สร้างข้อสอบโดยครูจำนวน ${questions.length} ข้อ จากเนื้อหาข้อสอบจริง O-NET ปี ${refYear} วิชา${subjectLabel} ` +
-      `หัวข้อ "${effectiveHint}" (ตัวชี้วัด: ${safeStandard}) อ้างอิงคลังเอกสาร สทศ. ปี 66–68`,
+      `สร้างข้อสอบชุดฝึกฝนโดยครูจำนวน ${questions.length} ข้อ (ตั้งค่าชุดละ 20 ข้อ • สำหรับโหมดฝึกฝน 40 นาที) อ้างอิงมาตรฐาน O-NET ปี 2566–2568 และ Pre O-NET 2569 (${refYear}) วิชา${subjectLabel} ` +
+      `หัวข้อ "${effectiveHint}" (ตัวชี้วัด: ${safeStandard})`,
     sourcePdf: pdfRef ? { title: pdfRef.title, uri: pdfRef.uri } : undefined,
     questions,
   };
